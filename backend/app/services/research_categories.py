@@ -62,6 +62,7 @@ class Category:
 
 INDEXING = ("SCI", "SCIE", "Scopus", "Web of Science", "PubMed", "Google Scholar", "Other")
 LEVELS = ("International", "National", "State", "University")
+AUTHORSHIP_ROLES = ("First author / Corresponding author", "Corresponding author", "Co-author")
 
 CATEGORIES: dict[str, Category] = {
     "journal": Category(
@@ -81,7 +82,7 @@ CATEGORIES: dict[str, Category] = {
             # draws it with its "Fill from DOI" button rather than as a field
             # of its own.
             Field("author_position", "Authorship", "select", required=True,
-                  options=("First author / Corresponding author", "Corresponding author", "Co-author")),
+                  options=AUTHORSHIP_ROLES),
             Field("journal", "Name of journal", required=True),
             Field("doi", "DOI", "doi", placeholder="e.g. 10.1016/j.example.2026.01.001"),
             Field("indexing", "Indexed in", "multiselect", required=True, options=INDEXING,
@@ -98,12 +99,15 @@ CATEGORIES: dict[str, Category] = {
         short="Conference",
         description="Papers, posters, keynotes and invited talks at conferences.",
         date_label="Presentation date",
-        title_label="Paper / talk title",
+        title_label="Paper/ Title",
         person_label="Author name",
         # Presented papers only; older records may still hold accepted or
         # published, shown as stored.
         outcomes=(("presented", "Presented"),),
         fields=(
+            # Existing conference records have no authorship. Per-author roles
+            # become required on submission when the manager supplies them.
+            Field("author_position", "Authorship", "select", options=AUTHORSHIP_ROLES),
             Field("presentation_type", "Type", "select", required=True,
                   options=("Oral presentation", "Poster", "Keynote", "Invited talk", "Other")),
             Field("presentation_type_other", "Other type (type it in)", required=True,

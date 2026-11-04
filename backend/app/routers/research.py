@@ -125,7 +125,7 @@ EVIDENCE_EXTENSIONS = (".pdf", ".jpg", ".jpeg", ".png", ".webp")
 
 # Fields compared when a verified record is edited, and kept in the snapshot
 # the Dean compares a re-verification against.
-SNAPSHOT_FIELDS = ("title", "record_date", "outcome_status", "details", "abstract", "link")
+SNAPSHOT_FIELDS = ("title", "record_date", "outcome_status", "details", "abstract", "link", "authorship_by_faculty")
 
 
 # ============================================================
@@ -272,7 +272,43 @@ def _missing_for_submission(record: dict) -> list[str]:
         except DetailsError:
             absent = []
         missing.extend(absent)
+    if category.key in {"journal", "conference"} and "authorship_by_faculty" in record:
+        roles = record.get("authorship_by_faculty") or {}
+        if any(not roles.get(fid) for fid in authors_of(record)):
+            missing.append("Authorship for every selected author")
     return missing
+
+
+def _publication_authorship(category, roles, faculty_id, co_faculty_ids, details, kept=None):
+    """Validate roles against the selected authors; keep the legacy owner field."""
+    if category.key not in {"journal", "conference"}:
+        if roles:
+            raise _bad_request("Authorship roles apply only to journal publications and conference papers.")
+        return None
+    if roles is None:
+        return None
+    selected = {faculty_id, *co_faculty_ids}
+    if set(roles) - selected:
+        raise _bad_request("Choose an author before assigning their authorship.")
+    options = next(field.options for field in category.fields if field.key == "author_position")
+    cleaned = {}
+    for fid, value in roles.items():
+        value = value.strip()
+        if not value:
+            continue
+        if (value not in options and value != (kept or {}).get(fid)
+                and not (fid == faculty_id and value == details.get("author_position"))):
+            raise _bad_request("Choose a valid authorship role for each author.")
+        cleaned[fid] = value
+    # Existing clients and reports use author_position for the record owner.
+    owner_role = details.get("author_position")
+    if faculty_id in cleaned and cleaned[faculty_id] != owner_role:
+        raise _bad_request("The selected author's authorship must match author_position.")
+    if owner_role:
+        cleaned[faculty_id] = owner_role
+    else:
+        cleaned.pop(faculty_id, None)
+    return cleaned
 
 
 def _attach_people(items: list[dict]) -> None:
@@ -1101,6 +1137,9 @@ def create_record(
 
     outcome = _outcome_or_400(category, payload.outcome_status)
     details, _ = _clean_or_400(category, payload.details, outcome)
+    if payload.authorship_by_faculty is not None and user.get("role") != "event_manager":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the Event Manager assigns authorship roles.")
+    roles = _publication_authorship(category, payload.authorship_by_faculty, faculty_id, co_faculty_ids, details)
 
     document = new_research_record_document(
         faculty_id=faculty_id,
@@ -1113,6 +1152,8 @@ def create_record(
         link=payload.link,
     )
     document["co_faculty_ids"] = co_faculty_ids
+    if roles is not None:
+        document["authorship_by_faculty"] = roles
     document["identifiers"] = identifiers_of(category.key, document["title"], details)
     document["history"] = [new_history_entry(action="created", status="draft", actor=user)]
     result = research_records.insert_one(document)
@@ -1212,6 +1253,20 @@ def update_record(
         changes["outcome_status"] = outcome
     if "details" in fields:
         changes["details"], _ = _clean_or_400(category, fields["details"], outcome, record.get("details"))
+
+    if fields.get("authorship_by_faculty") is not None and user.get("role") != "event_manager":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the Event Manager assigns authorship roles.")
+    if fields.get("authorship_by_faculty") is not None or "authorship_by_faculty" in record:
+        co_ids = changes.get("co_faculty_ids", record.get("co_faculty_ids") or [])
+        roles = fields.get("authorship_by_faculty")
+        if roles is None:
+            roles = {fid: role for fid, role in (record.get("authorship_by_faculty") or {}).items()
+                     if fid in {record["faculty_id"], *co_ids}}
+            roles.pop(record["faculty_id"], None)
+        changes["authorship_by_faculty"] = _publication_authorship(
+            category, roles, record["faculty_id"], co_ids,
+            changes.get("details", record.get("details") or {}), record.get("authorship_by_faculty"),
+        )
 
     if "title" in changes or "details" in changes:
         changes["identifiers"] = identifiers_of(

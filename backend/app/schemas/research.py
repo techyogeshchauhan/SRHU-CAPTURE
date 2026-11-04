@@ -54,6 +54,9 @@ class _RecordFields(BaseModel):
     outcome_status: str | None = Field(default=None, max_length=40)
     details: dict | None = None
     link: str | None = Field(default=None, max_length=600)
+    # Journal/conference roles keyed by selected faculty ID. Missing roles are allowed
+    # in drafts; recording requires a choice for every selected author.
+    authorship_by_faculty: dict[str, str] | None = Field(default=None, max_length=MAX_CO_AUTHORS + 1)
 
     @field_validator("title")
     @classmethod

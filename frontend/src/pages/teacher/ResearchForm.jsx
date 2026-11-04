@@ -77,6 +77,7 @@ export default function ResearchForm() {
   const [faculty, setFaculty] = useState(null);
   // The other SRHU teachers who are authors of the same work (Event Manager).
   const [coFaculty, setCoFaculty] = useState([]);
+  const [authorRoles, setAuthorRoles] = useState({});
   const [facultyText, setFacultyText] = useState("");
   const [facultyOptions, setFacultyOptions] = useState([]);
   const [facultyLoading, setFacultyLoading] = useState(false);
@@ -105,9 +106,11 @@ export default function ResearchForm() {
     "Name of inventor": "Add another inventor",
   }[personLabel] || "Add another faculty member";
   const authors = faculty ? [faculty, ...coFaculty] : coFaculty;
+  const inlineAuthorship = manager && ["journal", "conference"].includes(categoryKey);
+  const authorshipField = category?.fields.find((field) => field.key === "author_position");
 
-  // The first teacher chosen is the one the record belongs to; everyone after
-  // is a co-author, and the record shows in each one's research too.
+  // The first teacher chosen owns the record. Authorship roles are selected
+  // independently of this ownership and the order teachers are added.
   const addAuthor = (person) => {
     setFacultyError("");
     setFacultyText("");
@@ -115,12 +118,15 @@ export default function ResearchForm() {
     else if (person.id !== faculty.id && !coFaculty.some((p) => p.id === person.id)) setCoFaculty((prev) => [...prev, person]);
   };
   const removeAuthor = (person) => {
+    setError("");
     if (person.id === faculty?.id) {
+      if (inlineAuthorship) setDetails((prev) => ({ ...prev, author_position: authorRoles[coFaculty[0]?.id] || "" }));
       setFaculty(coFaculty[0] || null);
       setCoFaculty(coFaculty.slice(1));
     } else {
       setCoFaculty((prev) => prev.filter((p) => p.id !== person.id));
     }
+    setAuthorRoles((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== person.id)));
   };
   // Whose research this is: the teacher picked by the Event Manager, or the
   // teacher signed in.
@@ -145,6 +151,7 @@ export default function ResearchForm() {
         setDetails(loaded.details || {});
         setFaculty(loaded.faculty || null);
         setCoFaculty(loaded.co_faculty || []);
+        setAuthorRoles(loaded.authorship_by_faculty || {});
       })
       .catch((err) => live && setLoadError(err?.message || "This record could not be loaded."));
     return () => {
@@ -158,6 +165,7 @@ export default function ResearchForm() {
     setCategoryKey(key);
     setForm((prev) => ({ ...prev, outcome_status: next?.outcomes?.[0]?.key || "" }));
     setDetails(emptyDetails(next));
+    setAuthorRoles({});
     setError("");
   };
 
@@ -225,6 +233,7 @@ export default function ResearchForm() {
         link: suggestion.link || prev.link,
       }));
       setDetails(next);
+      if (!sameCategory) setAuthorRoles({});
       setDoiAuthors(authors);
       const toFill = target.fields
         .filter((field) => field.required && isFieldShown(field, next))
@@ -288,6 +297,11 @@ export default function ResearchForm() {
 
   const setField = (name, value) => setForm((prev) => ({ ...prev, [name]: value }));
   const setDetail = (key, value) => setDetails((prev) => ({ ...prev, [key]: value }));
+  const setAuthorship = (person, value) => {
+    setError("");
+    if (!person || person.id === faculty?.id) setDetail("author_position", value);
+    else setAuthorRoles((prev) => ({ ...prev, [person.id]: value }));
+  };
 
   const backTo = editing ? `${panel.base}/research/${recordId}` : `${panel.base}/research`;
 
@@ -307,8 +321,13 @@ export default function ResearchForm() {
     for (const field of category.fields || []) {
       const value = details[field.key];
       const empty = Array.isArray(value) ? value.length === 0 : value === undefined || value === null || String(value).trim() === "";
-      if (empty && isFieldRequired(category, field, form.outcome_status, details)) {
+      if (empty && (isFieldRequired(category, field, form.outcome_status, details) || (inlineAuthorship && field.key === "author_position"))) {
         missingNow.push({ id: `detail-${field.key}`, label: field.label });
+      }
+    }
+    if (inlineAuthorship) {
+      for (const person of coFaculty) {
+        if (!authorRoles[person.id]) missingNow.push({ id: `authorship-${person.id}`, label: `Authorship for ${person.name}` });
       }
     }
   }
@@ -376,6 +395,9 @@ export default function ResearchForm() {
       outcome_status: form.outcome_status || undefined,
       link: form.link || null,
       details: compactDetails(details),
+      authorship_by_faculty: inlineAuthorship ? Object.fromEntries(
+        authors.map((person, index) => [person.id, index === 0 ? details.author_position || "" : authorRoles[person.id] || ""]),
+      ) : undefined,
     };
     // An older record may hold a status its category no longer offers (a
     // journal paper still "accepted"): it is left as it is.
@@ -605,14 +627,28 @@ export default function ResearchForm() {
                       </button>
                     </div>
                     {authors.length > 0 && (
-                      <ul className="mt-3 flex list-none flex-wrap gap-2 p-0" aria-label="Selected authors">
+                      <ul className={`mt-3 flex list-none gap-2 p-0 ${inlineAuthorship ? "flex-col" : "flex-wrap"}`} aria-label="Selected authors">
                         {authors.map((person, index) => {
                           // The record's own faculty member stays once it is saved.
                           const fixed = editing && index === 0;
                           return (
-                            <li key={person.id} className="chip gap-1.5 py-1 pl-3 pr-1.5">
-                              <span className="font-medium text-ink">{person.name}</span>
-                              {index === 0 && authors.length > 1 && <span className="text-xs text-muted">· first</span>}
+                            <li key={person.id} className={inlineAuthorship ? "grid items-start gap-3 rounded-xl border hairline p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]" : "chip gap-1.5 py-1 pl-3 pr-1.5"}>
+                              <div className={inlineAuthorship ? "min-w-0 sm:pt-7" : "contents"}>
+                                <span className="font-medium text-ink break-words">{person.name}</span>
+                              </div>
+                              {!inlineAuthorship && index === 0 && authors.length > 1 && <span className="text-xs text-muted">· first</span>}
+                              {inlineAuthorship && authorshipField && (
+                                <DetailField
+                                  field={authorshipField}
+                                  id={index === 0 ? "detail-author_position" : `authorship-${person.id}`}
+                                  label={`Authorship for ${person.name}`}
+                                  value={index === 0 ? details.author_position : authorRoles[person.id]}
+                                  required
+                                  missing={showMissing && missingIds.has(index === 0 ? "detail-author_position" : `authorship-${person.id}`)}
+                                  onChange={(value) => setAuthorship(person, value)}
+                                  standalone
+                                />
+                              )}
                               {!fixed && (
                                 <button
                                   type="button"
@@ -628,7 +664,7 @@ export default function ResearchForm() {
                         })}
                       </ul>
                     )}
-                    <div className="mt-3 max-w-xl">
+                    <div className={`mt-3 ${inlineAuthorship && !authors.length ? "grid gap-5 sm:grid-cols-2" : "max-w-xl"}`}>
                       <Combobox
                         id="faculty"
                         label={authors.length ? addAnother : personLabel}
@@ -655,6 +691,16 @@ export default function ResearchForm() {
                           </span>
                         )}
                       />
+                      {inlineAuthorship && !authors.length && authorshipField && (
+                        <DetailField
+                          field={authorshipField}
+                          value={details.author_position}
+                          required
+                          missing={showMissing && missingIds.has("detail-author_position")}
+                          onChange={(value) => setAuthorship(null, value)}
+                          standalone
+                        />
+                      )}
                       {facultyNotice && (
                         <p className="mt-2 text-sm text-ink" role="status">
                           {facultyNotice}
@@ -730,7 +776,7 @@ export default function ResearchForm() {
                     )}
 
                     {/* Managers see DOI just below the author's name; teachers see it below the details. */}
-                    {fields.filter((field) => field.type !== "doi" && isFieldShown(field, details)).map((field) => (
+                    {fields.filter((field) => field.type !== "doi" && !(inlineAuthorship && field.key === "author_position") && isFieldShown(field, details)).map((field) => (
                       <DetailField
                         key={field.key}
                         field={field}
@@ -877,14 +923,13 @@ export default function ResearchForm() {
 }
 
 /** One category field, drawn by its type. */
-function DetailField({ field, value, required, missing, problem, onTextChange, onChange }) {
-  const id = `detail-${field.key}`;
+function DetailField({ field, value, required, missing, problem, onTextChange, onChange, id = `detail-${field.key}`, label: labelText, standalone = false }) {
   // Full width: long text, the multi-select, and a conditional field, which
   // then sits directly under the field that reveals it.
   const wide = field.type === "textarea" || field.type === "multiselect" || Boolean(field.shown_if);
   const label = (
     <>
-      {field.label}
+      {labelText || field.label}
       {required ? <span className="req">*</span> : <span className="ml-2 font-normal text-muted">(Optional)</span>}
     </>
   );
@@ -897,7 +942,7 @@ function DetailField({ field, value, required, missing, problem, onTextChange, o
         value={value || ""}
         onChange={(e) => onChange(e.target.value)}
         aria-invalid={missing ? "true" : undefined}
-        className={`input ${value ? "" : "is-placeholder"}`}
+        className={`input ${standalone ? "min-h-10 py-2" : ""} ${value ? "" : "is-placeholder"}`}
       >
         <option value="">Choose…</option>
         {(value && !field.options.includes(value) ? [...field.options, value] : field.options).map((option) => (
@@ -959,7 +1004,7 @@ function DetailField({ field, value, required, missing, problem, onTextChange, o
   }
 
   return (
-    <div className={`field col-span-2 ${wide ? "" : "md:col-span-1"}`}>
+    <div className={`field min-w-0 ${standalone ? "" : `col-span-2 ${wide ? "" : "md:col-span-1"}`}`}>
       <label id={`${id}-label`} htmlFor={id}>
         {label}
       </label>
