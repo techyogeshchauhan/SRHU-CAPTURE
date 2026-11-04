@@ -12,23 +12,23 @@ export default function SettingsCard({
   children,
 }) {
   return (
-    <section className="glass reveal flex flex-col p-5 sm:p-7" style={{ "--i": index }}>
-      <div className="flex items-center justify-between gap-3 border-b hairline pb-4">
-        <div className="flex items-center gap-3">
+    <section className="glass reveal flex min-w-0 flex-col p-5 sm:p-7" style={{ "--i": index }}>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b hairline pb-4">
+        <div className="flex min-w-0 items-center gap-3">
           <span
-            className="icon-tile icon-tile-track"
+            className="icon-tile icon-tile-track shrink-0"
             style={{ "--track": "rgb(var(--c-accent))" }}
             aria-hidden="true"
           >
             {icon}
           </span>
-          <div>
+          <div className="min-w-0">
             <p className="eyebrow">{eyebrow}</p>
             <h2 className="h3 text-ink">{title}</h2>
           </div>
         </div>
         {chip ? (
-          <span className="chip chip-sm bg-accent/10 font-medium text-accent">{chip}</span>
+          <span className="chip chip-sm max-w-full whitespace-normal bg-accent/10 font-medium text-accent">{chip}</span>
         ) : null}
       </div>
 

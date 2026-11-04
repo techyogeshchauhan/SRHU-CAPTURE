@@ -166,6 +166,38 @@ class ToolsTest(ResearchFixture, unittest.TestCase):
         dean = self.call("GET", "/dean/research/faculty-summary", "dean")
         self.assertEqual([r["total"] for r in dean["faculty"]], [3])
 
+    def test_dean_inline_faculty_summary_and_excel_follow_category_and_dates(self):
+        self.verified(**{**copy.deepcopy(JOURNAL), "record_date": "2026-10-01"})
+        self.verified(record_date="2026-10-01")
+        self.verified(**{**copy.deepcopy(JOURNAL), "title": "Earlier herbal journal paper", "record_date": "2025-10-01"})
+        params = {"category": "journal", "academic_year": "2026-27", "start_date": "2026-10-01", "end_date": "2026-10-01", "q": "herbal"}
+        body = self.call("GET", "/dean/research/faculty-summary", "dean", params=params)
+        self.assertEqual(body["total"], 1)
+        self.assertEqual([(row["journal"], row["patent"], row["total"]) for row in body["faculty"]], [(1, 0, 1)])
+        from urllib.parse import urlencode
+        response = self.download("/dean/research/faculty-summary.xlsx?" + urlencode(params), "dean")
+        table = load_workbook(BytesIO(response.content)).active
+        data = list(table.values)
+        header = next(row for row in data if "Faculty member" in row)
+        item = next(row for row in data if "Meera Joshi" in row)
+        self.assertEqual(item[header.index("Journal publication")], 1)
+        self.assertEqual(item[header.index("Patent / IPR")], 0)
+
+    def test_dean_inline_faculty_summary_follows_the_selected_status(self):
+        self.verified()
+        self.submitted("teacher")
+        manager = self.call("GET", "/dean/research/faculty-summary", "dean")
+        waiting = self.call("GET", "/dean/research/faculty-summary", "dean", params={"status": "submitted"})
+        all_records = self.call("GET", "/dean/research/faculty-summary", "dean", params={"status": "all"})
+        self.assertEqual((manager["total"], waiting["total"], all_records["total"]), (1, 1, 2))
+        self.create(title="Private draft")
+        self.assertEqual(self.call("GET", "/dean/research/faculty-summary", "dean", params={"status": "all"})["total"], 2)
+        self.download("/dean/research/faculty-summary.xlsx?status=submitted", "dean")
+        for path in ("/dean/research/faculty-summary", "/dean/research/faculty-summary.xlsx"):
+            self.call("GET", path, "dean", 400, params={"status": "draft"})
+            self.call("GET", path, "dean", 400, params={"category": "invalid"})
+            self.call("GET", path, "manager", 403)
+
     def test_naac_export_holds_verified_records_only(self):
         self.verified(**copy.deepcopy(JOURNAL))
         self.submitted()

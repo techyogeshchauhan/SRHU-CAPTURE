@@ -1,0 +1,32 @@
+[
+    {
+        "method":  "GET",
+        "path":  "/works/10.5555/audit-button",
+        "status":  200
+    },
+    {
+        "method":  "GET",
+        "path":  "/works/10.5555/audit-enter",
+        "status":  200
+    },
+    {
+        "method":  "GET",
+        "path":  "/works/10.5555/audit-paste",
+        "status":  200
+    },
+    {
+        "method":  "GET",
+        "path":  "/works/10.5555/audit-missing",
+        "status":  404
+    },
+    {
+        "method":  "GET",
+        "path":  "/works/10.5555/audit-error",
+        "status":  503
+    },
+    {
+        "method":  "GET",
+        "path":  "/works/10.5555/audit-bad-json",
+        "status":  200
+    }
+]

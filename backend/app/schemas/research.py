@@ -19,6 +19,20 @@ MAX_CO_AUTHORS = 20
 _URL = re.compile(r"^https?://\S+$", re.I)
 
 
+class IprTypeCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str) -> str:
+        name = " ".join(value.split())
+        if not name or any(ord(char) < 32 for char in name):
+            raise ValueError("Enter a valid IPR category name.")
+        if name.casefold() == "other":
+            raise ValueError("Give the category a specific name instead of Other.")
+        return name
+
+
 def _clean_text(value: str | None) -> str | None:
     if value is None:
         return None

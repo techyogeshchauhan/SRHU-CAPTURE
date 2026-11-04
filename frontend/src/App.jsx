@@ -93,6 +93,13 @@ function CreateEventRoute() {
   return <CreateEvent key={location.search} />;
 }
 
+function DeanResearchFacultyRedirect() {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  params.set("view", "faculty");
+  return <Navigate to={`/dean/research?${params}`} replace />;
+}
+
 function App() {
   return (
     <BrowserRouter>
@@ -278,7 +285,7 @@ function App() {
               path="/dean/research/faculty"
               element={
                 <ProtectedRoute allowedRoles={["dean"]}>
-                  <ResearchFaculty dean />
+                  <DeanResearchFacultyRedirect />
                 </ProtectedRoute>
               }
             />

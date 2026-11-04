@@ -63,6 +63,7 @@ from app.models.documents import (
 from app.schemas.research import (
     CorrectionFlagRequest,
     DuplicateCheckRequest,
+    IprTypeCreateRequest,
     DeanRemarksRequest,
     RequiredRemarksRequest,
     ResearchBulkDeleteRequest,
@@ -84,6 +85,7 @@ from app.services import email_service
 from app.services.audit_service import log_audit_event
 from app.services.research_identifiers import identifiers_of, match_label
 from app.services.research_reminders import reminders_for
+from app.services.research_ipr_types import add_ipr_type, list_ipr_types
 from app.services.upload_config_service import get_upload_limits
 from app.services.research_categories import (
     DetailsError,
@@ -789,6 +791,21 @@ def evidence_limits() -> dict:
     }
 
 
+@router.get("/research/ipr-types")
+def get_ipr_types(authorization: str | None = Header(default=None)):
+    get_current_user(authorization)
+    return {"success": True, "ipr_types": list_ipr_types()}
+
+
+@router.post("/research/ipr-types", status_code=status.HTTP_201_CREATED)
+def create_ipr_type(payload: IprTypeCreateRequest, authorization: str | None = Header(default=None)):
+    user = _author(authorization)
+    name, created = add_ipr_type(payload.name, user["id"])
+    return JSONResponse(status_code=201 if created else 200, content={
+        "success": True, "ipr_type": name, "created": created, "ipr_types": list_ipr_types(),
+    })
+
+
 @router.get("/research/categories")
 def list_categories(authorization: str | None = Header(default=None)):
     """Every category's fields, outcomes and evidence tags, for the forms."""
@@ -972,7 +989,7 @@ def list_records(
     counts = _status_counts(base, RESEARCH_VERIFICATION_STATUSES)
 
     total = research_records.count_documents(query)
-    cursor = research_records.find(query).sort([("updated_at", DESCENDING)])
+    cursor = research_records.find(query).sort([("updated_at", DESCENDING), ("_id", DESCENDING)])
     records = list(_page(cursor, skip, limit))
     items = _present(request, records, user)
     return {
@@ -1793,6 +1810,62 @@ def _dean_counts(base: dict) -> dict:
     return counts
 
 
+@router.get("/dean/research/search-suggestions")
+def dean_search_suggestions(
+    authorization: str | None = Header(default=None),
+    q: str = Query(default="", max_length=200),
+    status_filter: str = Query(default=MANAGER_SUBMISSIONS, alias="status", max_length=30),
+    category: str | None = Query(default=None, max_length=30),
+    academic_year: str | None = Query(default=None, max_length=10),
+    faculty_id: str | None = Query(default=None, max_length=40),
+    start_date: str | None = Query(default=None, max_length=10),
+    end_date: str | None = Query(default=None, max_length=10),
+    limit: int = Query(default=20, ge=1, le=30),
+):
+    """Titles and faculty from the Dean's filtered records, across all pages."""
+    _dean(authorization)
+    base = dean_status_query(status_filter.strip().lower())
+    _apply_filters(base, category=category, academic_year=academic_year, faculty_id=faculty_id)
+    apply_date_range(base, start_date, end_date)
+    text = q.strip()
+    if not text:
+        return {"success": True, "suggestions": []}
+    pattern = {"$regex": re.escape(text), "$options": "i"}
+    suggestions = {}
+    for row in research_records.find({**base, "title": pattern}, {"title": 1}).sort(
+        [("title", ASCENDING), ("_id", ASCENDING)]
+    ).limit(limit):
+        title = row.get("title") or ""
+        value = title[:200]
+        suggestions[("title", value.casefold())] = {"kind": "title", "value": value, "label": title}
+
+    faculty_ids = set(research_records.distinct("faculty_id", base))
+    faculty_ids.update(research_records.distinct("co_faculty_ids", base))
+    object_ids = [oid for oid in (to_object_id(fid) for fid in faculty_ids) if oid is not None]
+    if object_ids:
+        people = users.find(
+            {"_id": {"$in": object_ids}, "role": "teacher", "$or": [{"name": pattern}, {"email": pattern}]},
+            {"name": 1, "email": 1},
+        ).sort([("name", ASCENDING), ("_id", ASCENDING)]).limit(limit)
+        for person in people:
+            name = person.get("name") or person.get("email") or ""
+            value = name if text.casefold() in name.casefold() else person.get("email") or name
+            value = value[:200]
+            faculty_id = str(person["_id"])
+            suggestions[("faculty", faculty_id)] = {
+                "kind": "faculty", "value": value, "label": name,
+                "faculty_id": faculty_id, "email": person.get("email") or "",
+            }
+
+    groups = {kind: sorted(
+        (item for item in suggestions.values() if item["kind"] == kind),
+        key=lambda item: (not item["value"].casefold().startswith(text.casefold()), item["value"].casefold()),
+    ) for kind in ("faculty", "title")}
+    # Neither many matching titles nor many matching names hide the other kind.
+    ranked = [groups[kind][index] for index in range(limit) for kind in groups if index < len(groups[kind])]
+    return {"success": True, "suggestions": ranked[:limit]}
+
+
 @router.get("/dean/research/records")
 def dean_list_records(
     request: Request,
@@ -1828,6 +1901,7 @@ def dean_list_records(
         sort = [("record_date", DESCENDING), ("updated_at", DESCENDING)]
     else:
         sort = [("updated_at", DESCENDING)]
+    sort.append(("_id", ASCENDING if wanted == "submitted" else DESCENDING))
     total = research_records.count_documents(query)
     records = list(_page(research_records.find(query).sort(sort), skip, limit))
     items = _present(request, records, user)

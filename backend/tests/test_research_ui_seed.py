@@ -77,11 +77,13 @@ class ResearchUiSeedTests(unittest.TestCase):
         ]
         self.manager = {"id": str(ObjectId()), "name": "Sample Event Manager", "role": "event_manager"}
 
-    def test_default_size_batch_covers_five_categories_with_schema_valid_data(self):
+    def test_default_size_batch_covers_all_active_categories_with_schema_valid_data(self):
         records = seed.build_records(125, self.faculty, self.manager, today=date(2026, 10, 13))
 
         self.assertEqual(len(records), 125)
-        self.assertEqual(Counter(row["category"] for row in records), Counter({key: 25 for key in seed.CATEGORY_KEYS}))
+        counts = Counter(row["category"] for row in records)
+        self.assertEqual(set(counts), set(CATEGORIES))
+        self.assertLessEqual(max(counts.values()) - min(counts.values()), 1)
         self.assertEqual({row["verification_status"] for row in records}, {"verified"})
         self.assertTrue(all(row["verified_by"]["role"] == "event_manager" for row in records))
         self.assertTrue(all(row["created_by"] == self.manager["id"] for row in records))
@@ -94,6 +96,25 @@ class ResearchUiSeedTests(unittest.TestCase):
             self.assertEqual(missing, [], row["title"])
             self.assertLessEqual(row["record_date"], "2026-10-13")
             self.assertEqual(row["academic_year"], academic_year_of(row["record_date"]))
+
+    def test_sample_batch_includes_new_ipr_choices_and_complete_per_author_roles(self):
+        records = seed.build_records(120, self.faculty, self.manager, today=date(2026, 10, 13))
+        types = {row["details"]["ipr_type"] for row in records if row["category"] == "patent"}
+        self.assertTrue({"Design Patent", "Copyright", "Trademark", "Other"}.issubset(types))
+        for row in records:
+            if row["category"] in ("journal", "conference"):
+                authors = {row["faculty_id"], *row["co_faculty_ids"]}
+                self.assertEqual(set(row["authorship_by_faculty"]), authors)
+                self.assertTrue(all(row["authorship_by_faculty"].values()))
+                self.assertEqual(row["authorship_by_faculty"][row["faculty_id"]], row["details"]["author_position"])
+                self.assertEqual(row["verified_snapshot"]["authorship_by_faculty"], row["authorship_by_faculty"])
+
+    def test_single_faculty_seed_does_not_repeat_the_author(self):
+        records = seed.build_records(100, self.faculty[:1], self.manager, today=date(2026, 10, 13))
+        for row in records:
+            if row["category"] in ("journal", "conference"):
+                self.assertFalse(row.get("co_faculty_ids"))
+                self.assertEqual(set(row["authorship_by_faculty"]), {self.faculty[0]["id"]})
 
     def test_count_below_one_hundred_is_rejected(self):
         with self.assertRaises(ValueError):

@@ -19,6 +19,7 @@ import {
 } from "../../components/teacher/icons";
 import { DuplicateNotice } from "../../components/research/ResearchNotices";
 import AddFacultyModal from "../../components/research/AddFacultyModal";
+import IprTypeField from "../../components/research/IprTypeField";
 import CategoryIcon from "../../components/research/CategoryIcon";
 import useShellProfile from "../../components/research/useShellProfile";
 import useResearchCategories from "../../hooks/useResearchCategories";
@@ -479,7 +480,7 @@ export default function ResearchForm() {
           aria-invalid={dateProblems["detail-doi"] ? "true" : undefined}
           className="input min-w-0 flex-1 basis-64"
         />
-        <button type="button" onClick={fillFromDoi} disabled={doiBusy || !doiValue.trim()} className="btn btn-ghost">
+        <button type="button" onClick={() => fillFromDoi()} disabled={doiBusy || !doiValue.trim()} className="btn btn-ghost">
           {doiBusy ? <span className="spin h-4 w-4" /> : <IconSearch />}
           {doiBusy ? "Fetching details" : "Fetch details"}
         </button>
@@ -776,7 +777,16 @@ export default function ResearchForm() {
                     )}
 
                     {/* Managers see DOI just below the author's name; teachers see it below the details. */}
-                    {fields.filter((field) => field.type !== "doi" && !(inlineAuthorship && field.key === "author_position") && isFieldShown(field, details)).map((field) => (
+                    {fields.filter((field) => field.type !== "doi" && !(inlineAuthorship && field.key === "author_position") && !(categoryKey === "patent" && field.key === "ipr_type_other") && isFieldShown(field, details)).map((field) => categoryKey === "patent" && field.key === "ipr_type" ? (
+                      <IprTypeField
+                        key={field.key}
+                        field={field}
+                        details={details}
+                        missing={showMissing && missingIds.has("detail-ipr_type")}
+                        otherMissing={showMissing && missingIds.has("detail-ipr_type_other")}
+                        onChange={(updates) => { setDetails((prev) => ({ ...prev, ...updates })); setError(""); }}
+                      />
+                    ) : (
                       <DetailField
                         key={field.key}
                         field={field}

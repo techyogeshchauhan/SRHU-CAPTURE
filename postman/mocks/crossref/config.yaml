@@ -1,0 +1,11 @@
+version: 1
+name: Crossref lookup regression
+slug: crossref-lookup-regression
+protocol: http
+port: 4909
+interceptRequests: true
+origin: api.crossref.org
+scenarios:
+  - name: default
+    path: ./default.js
+    default: true

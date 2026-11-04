@@ -139,7 +139,7 @@ CATEGORIES: dict[str, Category] = {
         closed_outcomes=("refused", "abandoned"),
         fields=(
             Field("ipr_type", "IPR type", "select", required=True,
-                  options=("Patent", "Copyright", "Trademark", "Industrial design", "Geographical indication", "Other")),
+                  options=("Patent", "Design Patent", "Copyright", "Trademark", "Industrial design", "Geographical indication", "Other")),
             Field("ipr_type_other", "Other IPR type (type it in)", required=True, shown_if=("ipr_type", "Other")),
             Field("inventors", "All inventors", "textarea", required=True),
             Field("office", "Patent office", "select", required=True,

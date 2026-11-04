@@ -541,9 +541,9 @@ def _manager_summary_query(user: dict, academic_year, q) -> tuple[dict, dict]:
     return query, scope
 
 
-def _dean_summary_query(academic_year, q, start_date, end_date) -> dict:
-    query: dict = dict(core.FROM_MANAGER)
-    core._apply_filters(query, category=None, academic_year=academic_year, faculty_id=None)
+def _dean_summary_query(academic_year, q, start_date, end_date, category=None, status_filter="event_manager") -> dict:
+    query: dict = core.dean_status_query(status_filter)
+    core._apply_filters(query, category=category, academic_year=academic_year, faculty_id=None)
     core.apply_date_range(query, start_date, end_date)
     search = core._search_clause(q, include_people=True)
     if search:
@@ -580,11 +580,12 @@ def dean_faculty_summary(
     q: str | None = Query(default=None, max_length=200),
     start_date: str | None = Query(default=None, max_length=10),
     end_date: str | None = Query(default=None, max_length=10),
+    category: str | None = Query(default=None, max_length=30),
+    status_filter: str = Query(default="event_manager", alias="status", max_length=30),
 ):
-    """The same per faculty member, over what the Dean's research page shows:
-    the Event Manager's submissions."""
+    """Faculty counts under the Research page filters; default to manager records."""
     core._dean(authorization)
-    return _faculty_summary(_dean_summary_query(academic_year, q, start_date, end_date), core.FROM_MANAGER)
+    return _faculty_summary(_dean_summary_query(academic_year, q, start_date, end_date, category, status_filter), core.dean_status_query(status_filter))
 
 
 @router.get("/dean/research/faculty-summary.xlsx")
@@ -594,9 +595,11 @@ def dean_faculty_summary_xlsx(
     q: str | None = Query(default=None, max_length=200),
     start_date: str | None = Query(default=None, max_length=10),
     end_date: str | None = Query(default=None, max_length=10),
+    category: str | None = Query(default=None, max_length=30),
+    status_filter: str = Query(default="event_manager", alias="status", max_length=30),
 ):
     core._dean(authorization)
-    summary = _faculty_summary(_dean_summary_query(academic_year, q, start_date, end_date), core.FROM_MANAGER)
+    summary = _faculty_summary(_dean_summary_query(academic_year, q, start_date, end_date, category, status_filter), core.dean_status_query(status_filter))
     span = " – ".join(day for day in (start_date, end_date) if day)
     return _faculty_workbook(summary, f"Research dates {span}" if span else _period(academic_year))
 

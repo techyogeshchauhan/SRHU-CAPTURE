@@ -120,6 +120,15 @@ class FakeCollection:
     def count_documents(self, query):
         return len(self.find(query))
 
+    def distinct(self, key, query=None):
+        found = []
+        for row in self.find(query):
+            value = row.get(key)
+            for item in value if isinstance(value, list) else [value]:
+                if item is not None and item not in found:
+                    found.append(item)
+        return found
+
     def insert_one(self, doc):
         doc = copy.deepcopy(doc)
         doc.setdefault("_id", ObjectId())

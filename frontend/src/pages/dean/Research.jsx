@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import DeanShell from "../../components/dean/DeanShell";
-import DateRangeModal from "../../components/common/DateRangeModal";
 import DownloadExcelButton from "../../components/common/DownloadExcelButton";
 import Modal from "../../components/teacher/Modal";
 import Pagination from "../../components/common/Pagination";
@@ -18,7 +17,9 @@ import {
 import FacultyFilterNotice from "../../components/research/FacultyFilterNotice";
 import ResearchNav from "../../components/research/ResearchNav";
 import ResearchFilters from "../../components/research/ResearchFilters";
+import ResearchDateRange from "../../components/research/ResearchDateRange";
 import ResearchRow from "../../components/research/ResearchRow";
+import ResearchFaculty from "../teacher/ResearchFaculty";
 import useResearchQuery from "../../components/research/useResearchQuery";
 import useShellProfile from "../../components/research/useShellProfile";
 import useResearchCategories from "../../hooks/useResearchCategories";
@@ -60,6 +61,7 @@ export default function Research() {
   const { query, setFilter, setFilters, setPage, setPerPage, reset } = useResearchQuery({ status: SUBMITTED, category: routeCategory });
   // Anything else in the URL is not one of the Dean's lists.
   const view = DEAN_RESEARCH_TABS.includes(query.status) ? query.status : SUBMITTED;
+  const facultyMode = query.view === "faculty";
   const setResearchFilter = useCallback((name, value, options) => {
     if (name !== "category") {
       setFilter(name, value, options);
@@ -87,7 +89,7 @@ export default function Research() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [showRange, setShowRange] = useState(false);
+  const [showRange, setShowRange] = useState(() => periodOf(query.from, query.to) === "custom");
   const [selected, setSelected] = useState(() => new Map());
   const filterKey = `${view}|${query.category}|${query.year}|${query.q}|${query.from}|${query.to}|${query.faculty}|${query.skip}|${query.per}`;
   const [selectionFor, setSelectionFor] = useState(filterKey);
@@ -167,6 +169,8 @@ export default function Research() {
   }, [load]);
 
   const records = data?.records || [];
+  const selectedFaculty = records.flatMap((record) => [record.faculty, ...(record.co_faculty || [])])
+    .find((person) => person?.id === query.faculty);
   const pageSelected = records.length > 0 && records.every((record) => selected.has(record.id));
   const selectedCategory = categories.find((category) => category.key === query.category);
   const period = periodOf(query.from, query.to);
@@ -195,14 +199,6 @@ export default function Research() {
       />
     </>
   );
-  // The faculty-wise view, under the same period and year.
-  const facultyWise = (() => {
-    const params = new URLSearchParams();
-    for (const [key, given] of [["year", query.year], ["from", query.from], ["to", query.to]]) {
-      if (given) params.set(key, given);
-    }
-    return `${recordsPath}/faculty${params.size ? `?${params}` : ""}`;
-  })();
   const dateRangeControls = (
     <>
       <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Research date range">
@@ -214,6 +210,7 @@ export default function Research() {
             aria-selected={period === option.key}
             onClick={() => {
               const { startDate, endDate } = periodRange(option.key);
+              setShowRange(false);
               setFilters({ from: startDate, to: endDate });
             }}
             className="tab"
@@ -224,12 +221,20 @@ export default function Research() {
       </div>
       <button
         type="button"
-        onClick={() => setShowRange(true)}
+        onClick={() => setShowRange((visible) => !visible)}
+        aria-expanded={showRange}
+        aria-controls="dean-research-date-range"
         className={`btn btn-sm shrink-0 ${period === "custom" ? "btn-primary font-medium" : "btn-ghost"}`}
         title="Filter by research date range"
       >
         <IconCalendar />
         <span>{rangeLabel}</span>
+      </button>
+      <button type="button" onClick={() => setFilter("view", facultyMode ? "" : "faculty")}
+        aria-pressed={facultyMode} aria-controls="dean-research-faculty"
+        className={`btn btn-sm shrink-0 ${facultyMode ? "btn-primary" : "btn-ghost"}`}
+        title="Show faculty-wise research on this page">
+        <IconUsers />Faculty-wise
       </button>
     </>
   );
@@ -287,10 +292,6 @@ export default function Research() {
           actions={!routeCategory && (
             <>
               {dateRangeControls}
-              <Link to={facultyWise} className="btn btn-ghost btn-sm shrink-0" title="How much research each faculty member has">
-                <IconUsers />
-                Faculty-wise
-              </Link>
               {downloads}
             </>
           )}
@@ -307,17 +308,25 @@ export default function Research() {
             </div>
           )}
         </PageHero>
+        {showRange && <ResearchDateRange
+          key={`${query.from}|${query.to}`}
+          startDate={query.from}
+          endDate={query.to}
+          onApply={({ startDate, endDate }) => setFilters({ from: startDate, to: endDate })}
+          onClear={() => setFilters({ from: "", to: "" })}
+        />}
         <ResearchNav base="/dean/research" active="records" role="dean" />
         {query.faculty && (
           <FacultyFilterNotice
-            name={records[0]?.faculty?.name}
-            facultyWise={facultyWise}
+            name={selectedFaculty?.name}
+            onFacultyWise={() => setFilter("view", "faculty")}
             onClear={() => setFilter("faculty", "")}
           />
         )}
 
         <div className="mt-4">
           <ResearchFilters
+            key={query.faculty}
             query={query}
             setFilter={setResearchFilter}
             reset={clearResearchFilters}
@@ -327,10 +336,17 @@ export default function Research() {
             categories={categories}
             years={data?.academic_years || overview?.academic_years || []}
             defaultStatus={SUBMITTED}
-            searchLabel="Search by title or teacher"
-            searchPlaceholder="Search titles or teachers…"
+            searchLabel={facultyMode ? "Search by teacher or title" : "Search by title or teacher"}
+            searchPlaceholder={facultyMode ? "Search teachers or titles…" : "Search titles or teachers…"}
+            suggestionFilters={{ ...filters, status: view }}
+            onSelectFaculty={facultyMode ? (person) => setFilters({ faculty: person.faculty_id, q: "" }) : undefined}
           />
         </div>
+
+        {facultyMode && <ResearchFaculty dean embedded queryOverride={{ ...query, status: view }}
+          onSelectFaculty={(row) => setFilters({ faculty: row.faculty_id, q: "" })} />}
+
+        {facultyMode && <h2 className="h3 mt-5 text-base">Research records</h2>}
 
         {notice && (
           <div className="toast toast-ok mt-4" role="status">
@@ -434,15 +450,6 @@ export default function Research() {
           </div>
         )}
       </div>
-
-      <DateRangeModal
-        open={showRange}
-        onClose={() => setShowRange(false)}
-        startDate={query.from}
-        endDate={query.to}
-        onApply={({ startDate, endDate }) => setFilters({ from: startDate, to: endDate })}
-        onClear={() => setFilters({ from: "", to: "" })}
-      />
 
       <Modal
         open={confirmDelete}

@@ -10,6 +10,7 @@ import { IconAlertTriangle, IconDownload, IconEye, IconSearch, IconUsers, IconX 
 import useResearchQuery from "../../components/research/useResearchQuery";
 import useShellProfile from "../../components/research/useShellProfile";
 import useResearchCategories from "../../hooks/useResearchCategories";
+import ResearchSearch from "../../components/research/ResearchSearch";
 import { isAbortError } from "../../services/api";
 import { downloadResearchCv, exportFacultySummary, exportResearch, researchFacultySummary } from "../../services/research";
 
@@ -21,12 +22,14 @@ import { downloadResearchCv, exportFacultySummary, exportResearch, researchFacul
  * - Dean (`dean`): what the Event Manager has submitted -- the same records
  *   the Dean's research page lists, under its period filter when linked from it.
  */
-export default function ResearchFaculty({ dean = false }) {
+export default function ResearchFaculty({ dean = false, embedded = false, queryOverride, onSelectFaculty }) {
   const base = dean ? "/dean/research" : "/event_manager/research";
   const Shell = dean ? DeanShell : TeacherShell;
   const { profile, logout } = useShellProfile();
   const { categories } = useResearchCategories();
-  const { query, setFilter, setFilters } = useResearchQuery();
+  const ownQuery = useResearchQuery();
+  const query = queryOverride || ownQuery.query;
+  const { setFilter, setFilters } = ownQuery;
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -36,10 +39,11 @@ export default function ResearchFaculty({ dean = false }) {
   // Typed freely, written to the URL once the typing pauses.
   const [draft, setDraft] = useState(query.q);
   useEffect(() => {
-    if (draft === query.q) return undefined;
+    if (embedded || draft === query.q) return undefined;
     const timer = setTimeout(() => setFilter("q", draft, { replace: true }), 350);
     return () => clearTimeout(timer);
-  }, [draft, query.q, setFilter]);
+  }, [draft, query.q, setFilter, embedded]);
+  const select = (value) => { setDraft(value); setFilter("q", value, { replace: true }); };
 
   // What the counts cover, as API parameters: the same for the list, the
   // links to each person's records and their Excel.
@@ -47,8 +51,9 @@ export default function ResearchFaculty({ dean = false }) {
     () => ({
       academic_year: query.year,
       ...(dean ? { start_date: query.from, end_date: query.to } : {}),
+      ...(embedded ? { category: query.category, status: query.status } : {}),
     }),
-    [dean, query.year, query.from, query.to],
+    [dean, embedded, query.year, query.from, query.to, query.category, query.status],
   );
 
   useEffect(() => {
@@ -80,7 +85,7 @@ export default function ResearchFaculty({ dean = false }) {
 
   // The records the counts are made of: the Event Manager's recorded ones,
   // the Dean's Event Manager submissions.
-  const status = dean ? "event_manager" : "verified";
+  const status = embedded ? query.status : dean ? "event_manager" : "verified";
   const recordsOf = (row) => {
     const params = new URLSearchParams({ faculty: row.faculty_id });
     if (!dean) params.set("status", status);
@@ -95,10 +100,9 @@ export default function ResearchFaculty({ dean = false }) {
   const period = dean && (query.from || query.to) ? [query.from, query.to].filter(Boolean).join(" – ") : "";
   const filtered = Boolean(query.q || query.year || period);
 
-  return (
-    <Shell active="research" profile={profile} onLogout={logout}>
-      <div className="mx-auto w-full max-w-wrap px-5 py-6 sm:px-8">
-        <PageHero
+  const content = (
+    <>
+        {!embedded && <PageHero
           compact
           title="Faculty-wise"
           accent="Research"
@@ -114,10 +118,11 @@ export default function ResearchFaculty({ dean = false }) {
               </Link>
             </>
           }
-        />
+        />}
 
-        <div className="glass mt-4 flex flex-wrap items-center gap-2.5 px-4 py-3 sm:px-5">
-          <div className="relative min-w-0 flex-1 basis-56">
+        {!embedded && <div className="glass mt-4 flex flex-wrap items-center gap-2.5 px-4 py-3 sm:px-5">
+          {dean ? <ResearchSearch value={draft} onChange={setDraft} onSelect={select}
+            filters={{ ...filters, status: "event_manager" }} label="Search by teacher or title" placeholder="Search teachers or titles…" /> : <div className="relative min-w-0 flex-1 basis-56">
             <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-muted">
               <IconSearch className="h-4 w-4" />
             </span>
@@ -139,7 +144,7 @@ export default function ResearchFaculty({ dean = false }) {
                 <IconX className="h-4 w-4" />
               </button>
             )}
-          </div>
+          </div>}
           <select
             value={query.year}
             onChange={(e) => setFilter("year", e.target.value)}
@@ -162,7 +167,11 @@ export default function ResearchFaculty({ dean = false }) {
               </button>
             </span>
           )}
-        </div>
+        </div>}
+
+        {embedded && <div className="mt-4 flex justify-end"><DownloadExcelButton
+          label="Faculty summary Excel" onDownload={() => exportFacultySummary({ ...filters, q: query.q }, { dean })}
+          onError={setError} title="This faculty summary as an Excel file" /></div>}
 
         {error && (
           <div className="mt-4 flex items-start gap-3 rounded-2xl border p-4" data-tint="" style={{ "--track": trackOf("rejected") }} role="alert">
@@ -212,11 +221,10 @@ export default function ResearchFaculty({ dean = false }) {
                 </thead>
                 <tbody>
                   {rows.map((row) => (
-                    <tr key={row.faculty_id} className="border-t hairline">
+                    <tr key={row.faculty_id} className={`border-t hairline ${embedded && query.faculty === row.faculty_id ? "bg-raised" : ""}`}>
                       <td className="px-5 py-2.5">
-                        <Link to={recordsOf(row)} className="font-medium text-ink hover:text-accent">
-                          {row.name}
-                        </Link>
+                        {embedded ? <button type="button" onClick={() => onSelectFaculty(row)} className="font-medium text-ink hover:text-accent">{row.name}</button> :
+                          <Link to={recordsOf(row)} className="font-medium text-ink hover:text-accent">{row.name}</Link>}
                         {row.designation && <span className="block text-xs text-muted">{row.designation}</span>}
                       </td>
                       {categories.map((category) => (
@@ -227,10 +235,8 @@ export default function ResearchFaculty({ dean = false }) {
                       <td className="num px-2 py-2.5 text-right font-semibold text-ink">{row.total}</td>
                       <td className="px-5 py-2.5">
                         <div className="flex justify-end gap-1.5">
-                          <Link to={recordsOf(row)} className="btn btn-ghost btn-xs" aria-label={`View ${row.name}'s research`}>
-                            <IconEye />
-                            View
-                          </Link>
+                          {embedded ? <button type="button" onClick={() => onSelectFaculty(row)} className="btn btn-ghost btn-xs" aria-label={`View ${row.name}'s research`}><IconEye />View</button> :
+                            <Link to={recordsOf(row)} className="btn btn-ghost btn-xs" aria-label={`View ${row.name}'s research`}><IconEye />View</Link>}
                           <button
                             type="button"
                             onClick={() =>
@@ -265,7 +271,8 @@ export default function ResearchFaculty({ dean = false }) {
             </div>
           </section>
         )}
-      </div>
-    </Shell>
+    </>
   );
+  return embedded ? <section id="dean-research-faculty" aria-label="Faculty-wise research">{content}</section> :
+    <Shell active="research" profile={profile} onLogout={logout}><div className="mx-auto w-full max-w-wrap px-5 py-6 sm:px-8">{content}</div></Shell>;
 }

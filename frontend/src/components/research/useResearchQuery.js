@@ -5,7 +5,7 @@ import { DEFAULT_PER_PAGE, PER_PAGE_OPTIONS } from "../../hooks/useTableQuery";
 
 // `from` and `to`: a research-date range (the Dean's period filter).
 // `faculty`: one faculty member's records (from the faculty-wise view).
-const KEYS = ["q", "status", "category", "year", "from", "to", "faculty"];
+const KEYS = ["q", "status", "category", "year", "from", "to", "faculty", "view"];
 
 /**
  * The research lists' filters and paging, held in the URL (as useTableQuery
@@ -27,6 +27,7 @@ export default function useResearchQuery({ status: defaultStatus = "all", catego
       from: params.get("from") || "",
       to: params.get("to") || "",
       faculty: params.get("faculty") || "",
+      view: params.get("view") === "faculty" ? "faculty" : "",
       page,
       per,
       skip: (page - 1) * per,

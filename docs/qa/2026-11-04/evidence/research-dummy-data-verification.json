@@ -1,0 +1,24 @@
+{
+  "date": "2026-11-04",
+  "database": "campus_capture",
+  "seed_batch": "research-ui-sample-20261013-v1",
+  "inserted_records": 120,
+  "counts_by_category": {
+    "book": 20,
+    "conference": 20,
+    "funded_project": 20,
+    "journal": 20,
+    "other": 20,
+    "patent": 20
+  },
+  "manager_api_matches_database_ids": true,
+  "manager_and_dean_pagination_unique_records": 120,
+  "teacher_api_scope_matches_database": true,
+  "all_required_fields_complete": true,
+  "multi_author_publications": 40,
+  "postman_assertions_passed": 4,
+  "focused_backend_tests_passed": 61,
+  "accounts_created": 0,
+  "frontend_hardcoded_data_added": false,
+  "pagination_bug_fixed_in_source": true
+}

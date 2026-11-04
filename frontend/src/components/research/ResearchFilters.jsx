@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { tabLabel, verificationMeta } from "../../utils/research";
 import { IconSearch, IconX } from "../teacher/icons";
+import ResearchSearch from "./ResearchSearch";
 
 /**
  * Search, category, academic year and the verification tabs with their
@@ -20,23 +21,36 @@ export default function ResearchFilters({
   defaultStatus = "all",
   // Per-panel names for a status -- the Event Manager's "Recorded".
   labels = {},
+  suggestionFilters,
+  onSelectFaculty,
 }) {
   // Typed freely, written to the URL once the typing pauses.
+  const autocomplete = Boolean(suggestionFilters);
   const [draft, setDraft] = useState(query.q);
   useEffect(() => {
     if (draft === query.q) return undefined;
     const timer = setTimeout(() => setFilter("q", draft, { replace: true }), 350);
     return () => clearTimeout(timer);
   }, [draft, query.q, setFilter]);
+  const select = (value, suggestion) => {
+    if (onSelectFaculty && suggestion?.kind === "faculty" && suggestion.faculty_id) {
+      setDraft("");
+      onSelectFaculty(suggestion);
+    } else {
+      setDraft(value);
+      setFilter("q", value, { replace: true });
+    }
+  };
 
   const active = Boolean(
     query.q || query.category || query.year || query.from || query.to || query.faculty || query.status !== defaultStatus,
   );
 
   return (
-    <div className="glass overflow-hidden">
+    <div className={`glass ${autocomplete ? "" : "overflow-hidden"}`}>
       <div className="flex flex-wrap items-center gap-2.5 px-4 py-3 sm:px-5">
-        <div className="relative min-w-0 flex-1 basis-56">
+        {autocomplete ? <ResearchSearch value={draft} onChange={setDraft} onSelect={select}
+          filters={suggestionFilters} label={searchLabel} placeholder={searchPlaceholder} /> : <div className="relative min-w-0 flex-1 basis-56">
           <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-muted">
             <IconSearch className="h-4 w-4" />
           </span>
@@ -58,7 +72,7 @@ export default function ResearchFilters({
               <IconX className="h-4 w-4" />
             </button>
           )}
-        </div>
+        </div>}
 
         <select
           value={query.category}

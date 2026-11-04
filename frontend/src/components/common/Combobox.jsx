@@ -25,6 +25,8 @@ function Combobox({
   hint,
   emptyHint,
   renderOption,
+  // Keep server-filtered matches (including email matches) as returned.
+  filterLocally = true,
   // Optional leading glyph, for forms whose other inputs carry one (the
   // registration form). Omitted, the input keeps its usual padding.
   icon,
@@ -38,7 +40,7 @@ function Combobox({
   const wrapperRef = useRef(null);
 
   const needle = (value || "").trim().toLowerCase();
-  const matches = needle
+  const matches = filterLocally && needle
     ? options.filter((option) => option.name.toLowerCase().includes(needle))
     : options;
 
