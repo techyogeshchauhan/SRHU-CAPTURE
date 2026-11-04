@@ -11,7 +11,8 @@
     "test": "vitest run && playwright test --project=chromium",
     "test:unit": "vitest run",
     "test:unit:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:production": "playwright test --config playwright.production.config.js"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

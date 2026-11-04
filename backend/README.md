@@ -249,7 +249,16 @@ web root (below, `/srv/campus-capture/frontend/dist`).
         server_name campus.example.edu;
         root /srv/campus-capture/frontend/dist;
         location / { try_files $uri /index.html; }
-        location /assets/ { expires 1y; add_header Cache-Control "public, immutable"; }
+        # Every app URL falls back here: always revalidate the entry document.
+        location = /index.html {
+            expires off;
+            add_header Cache-Control "no-cache" always;
+        }
+        location /assets/ {
+            try_files $uri =404;
+            expires 1y;
+            add_header Cache-Control "public, immutable";
+        }
     }
 
     # The API.
@@ -269,3 +278,14 @@ web root (below, `/srv/campus-capture/frontend/dist`).
 
 Add HTTPS to both (e.g. `certbot --nginx`). `FRONTEND_URL` must be the site's
 final `https://` origin: email links and CORS both use it.
+
+**Frontend updates.** Build into a staging directory, never into nginx's active
+web root. Copy new hashed assets into the live `assets/` directory first,
+retaining previous releases' assets so open tabs can still load their pages.
+Publish `index.html` last using a same-filesystem atomic rename. Avoid mirroring
+with deletion or replacing the entire live directory with only the newest
+build: both remove files still referenced by open tabs. Schedule old-asset
+cleanup separately with a retention period appropriate for long-lived tabs.
+Keep HTML on `Cache-Control: no-cache` (including SPA deep links); immutable
+caching belongs to hashed assets only. Validate with `nginx -t` before reloading
+nginx. See [the missing-chunk diagnosis and verification](../docs/qa/2026-11-05/EVENT_MANAGER_CHUNK_RECOVERY.md).

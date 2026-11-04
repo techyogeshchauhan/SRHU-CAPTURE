@@ -19,6 +19,7 @@ const BASE_URL = process.env.PW_BASE_URL || 'http://localhost:5173';
 export default defineConfig({
   testDir: './tests',
   testMatch: '**/*.spec.js',
+  testIgnore: '**/production/**',
   fullyParallel: true,
   /* Fail the build on CI if you accidentally left test.only in the source code. */
   forbidOnly: !!process.env.CI,
