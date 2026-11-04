@@ -1,0 +1,75 @@
+{
+    "date":  "2026-11-04",
+    "timezone":  "Asia/Calcutta",
+    "branch":  "feature/research-fields-funded-projects",
+    "commit":  "927e827b8c2ad03d14b529fc80cc8a5bbe0ed0cd",
+    "environment":  "Local real HTTP/JWT/MongoDB replica set/GridFS; pinned backend requirements",
+    "backend_baseline":  {
+                             "passed":  1086,
+                             "discovery_total_at_run":  1092,
+                             "executed":  1087,
+                             "errors":  1,
+                             "error":  "BUG-006",
+                             "opt_in_skipped_at_run":  5
+                         },
+    "new_api_audit":  {
+                          "passed":  4,
+                          "binary_download_checks":  4,
+                          "matrix_passed":  114,
+                          "read_access_matrix_checks":  114,
+                          "expected_failures":  2,
+                          "methods":  6,
+                          "known_bugs":  [
+                                             "BUG-003",
+                                             "BUG-004"
+                                         ]
+                      },
+    "frontend_unit":  {
+                          "files":  17,
+                          "failed":  0,
+                          "passed":  172
+                      },
+    "browser":  {
+                    "test_groups":  12,
+                    "failed":  "BUG-005",
+                    "ordinary_passed":  9,
+                    "expected_failures":  2,
+                    "engine":  "Chromium",
+                    "unexpected_failures":  1,
+                    "sampled_urls":  47,
+                    "widths":  [
+                                   1440,
+                                   390
+                               ],
+                    "expected_failure_bugs":  [
+                                                  "BUG-001",
+                                                  "BUG-002"
+                                              ]
+                },
+    "lint":  {
+                 "errors":  0,
+                 "warnings":  77,
+                 "exit":  0
+             },
+    "production_build":  {
+                             "modules":  758,
+                             "used_unique_output":  true,
+                             "success":  true
+                         },
+    "postman":  {
+                    "pending_expected":  2,
+                    "failed":  1,
+                    "assertions":  1,
+                    "bug":  "BUG-003",
+                    "exit":  1,
+                    "events_reported_to_cloud":  false,
+                    "pending_actual":  1
+                },
+    "limits":  [
+                   "No production verification",
+                   "No live SMTP or R2",
+                   "No external Crossref request",
+                   "Chromium only"
+               ],
+    "application_code_changed":  false
+}

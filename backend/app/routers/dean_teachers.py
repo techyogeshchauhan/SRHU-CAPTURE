@@ -288,14 +288,16 @@ def _event_counts(teacher_ids: list[str], *, include_drafts: bool = False) -> di
 
 def _research_counts(teacher_ids: list[str]) -> dict[str, int]:
     """How many research records each teacher's portfolio holds -- their own
-    (faculty_id) and any they entered. Deleting the account would leave these
+    (faculty_id), co-authored, and any they entered. Deleting the account would leave these
     behind as "Unknown faculty member", so they guard deletion like events."""
     counts = {teacher_id: 0 for teacher_id in teacher_ids}
     if teacher_ids:
-        query = {"$or": [{"faculty_id": {"$in": teacher_ids}}, {"created_by": {"$in": teacher_ids}}]}
-        for record in research_records.find(query, {"faculty_id": 1, "created_by": 1}):
+        query = {"$or": [{"faculty_id": {"$in": teacher_ids}}, {"created_by": {"$in": teacher_ids}},
+                         {"co_faculty_ids": {"$in": teacher_ids}}]}
+        for record in research_records.find(query, {"faculty_id": 1, "created_by": 1, "co_faculty_ids": 1}):
             # Counted once per teacher, even when they both own and entered it.
-            for key in {str(record.get("faculty_id")), str(record.get("created_by"))}:
+            for key in {str(record.get("faculty_id")), str(record.get("created_by")),
+                        *(str(fid) for fid in record.get("co_faculty_ids") or [])}:
                 if key in counts:
                     counts[key] += 1
     return counts

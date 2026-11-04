@@ -1,0 +1,23 @@
+purpose:
+  stands_in_for: Crossref work lookup on the six synthetic 10.5555/audit-* DOIs.
+  unblocks: Browser-to-FastAPI DOI regression checks without a live Crossref request.
+assumptions:
+  - id: crossref-consumed-response-shape
+    status: unknown
+    claim: The live provider supplies the message fields consumed by research_doi.parse_crossref.
+    reason: The local mock is derived from the existing application's consumer and parser tests; it is not a live provider certification. The CLI is signed out, so owner-mock discovery was skipped.
+    verification: Local GET responses cover success, missing DOI, upstream 503 and an invalid JSON body. No live provider request was made.
+    source: backend/app/services/research_doi.py; backend/tests/test_research_tools.py; postman/mocks/crossref/default.js
+    updated_at: "2026-11-04"
+  - id: fixed-doi-form-request-and-error-handling
+    status: supported
+    claim: In the scenarios run, the real form and API fill title, journal and publication date through button, Enter and paste; upstream errors preserve the manually entered title and show a controlled message.
+    reason: Chromium exercised the real frontend and FastAPI; Postman logged all six synthetic dependency requests. Only the test fixture overrides the dependency address.
+    verification: All six DOI success/error browser checks passed; simulation requests returned 200, 200, 200, 404, 503 and 200 with an invalid JSON body.
+    source: frontend/tests/portal-audit.spec.js; backend/tests/portal_audit_server.py; docs/qa/2026-11-04/evidence/fixed-crossref-requests.json
+    updated_at: "2026-11-04"
+fingerprints:
+  - id: portal-audit-fix-working-tree
+    date: "2026-11-04"
+    commit: 927e827b8c2ad03d14b529fc80cc8a5bbe0ed0cd
+    cli: "1.74.0"

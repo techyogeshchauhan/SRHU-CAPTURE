@@ -139,8 +139,11 @@ def get_dashboard_stats(
         "event_managers": role_counts.get("event_manager", 0),
         # The Dean's "pending" -- awaiting a first decision, not archived --
         # so this card and the Dean dashboard show the same number.
-        "pending_events": events.count_documents(
-            {"status": {"$in": list(STATUS_BUCKETS["pending"])}, "archived_at": None}
+        "pending_events": sum(
+            collection.count_documents(
+                {"status": {"$in": list(STATUS_BUCKETS["pending"])}, "archived_at": None}
+            )
+            for collection in (events, managed_events)
         ),
     }
 
@@ -647,7 +650,7 @@ def delete_user(
     # Research records name their faculty member (and whoever entered them);
     # deleting the account left them as "Unknown faculty member".
     research = research_records.count_documents(
-        {"$or": [{"faculty_id": canonical_id}, {"created_by": canonical_id}]}
+        {"$or": [{"faculty_id": canonical_id}, {"created_by": canonical_id}, {"co_faculty_ids": canonical_id}]}
     )
     if owned or research:
         held = [

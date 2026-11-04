@@ -1,0 +1,28 @@
+{
+    "date":  "2026-11-04",
+    "branch":  "fix/portal-audit-2026-11-04",
+    "scope":  "Custom IPR types, not Other achievement categories",
+    "built_in_added":  "Design Patent",
+    "backend":  {
+                    "new_ipr_tests":  6,
+                    "discovered":  1099,
+                    "opt_in_audit_skipped":  6,
+                    "failed":  0,
+                    "passed":  1093
+                },
+    "frontend_unit_passed":  172,
+    "browser":  {
+                    "existing_research_passed":  11,
+                    "widths":  [
+                                   1440,
+                                   390
+                               ],
+                    "failed":  0,
+                    "new_ipr_passed":  3
+                },
+    "postman_assertions_passed":  2,
+    "persisted_across_api_restart":  true,
+    "build_passed":  true,
+    "targeted_lint_passed":  true,
+    "production_verified":  false
+}

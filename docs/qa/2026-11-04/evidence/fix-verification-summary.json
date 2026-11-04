@@ -1,0 +1,79 @@
+{
+    "date":  "2026-11-04",
+    "branch":  "fix/portal-audit-2026-11-04",
+    "base_commit":  "927e827b8c2ad03d14b529fc80cc8a5bbe0ed0cd",
+    "state":  "local uncommitted fixes",
+    "resolved_bugs":  [
+                          "BUG-001",
+                          "BUG-002",
+                          "BUG-003",
+                          "BUG-004",
+                          "BUG-005",
+                          "BUG-006"
+                      ],
+    "backend":  {
+                    "discovered":  1093,
+                    "failed":  0,
+                    "errors":  0,
+                    "opt_in_skipped_in_discovery":  6,
+                    "passed":  1087
+                },
+    "http_audit":  {
+                       "read_access_checks":  114,
+                       "read_access_passed":  114,
+                       "coauthor_delete_paths":  [
+                                                     "Super Admin single",
+                                                     "Dean single",
+                                                     "Dean bulk"
+                                                 ],
+                       "expected_failures":  0,
+                       "passed":  6
+                   },
+    "frontend_unit":  {
+                          "files":  17,
+                          "failed":  0,
+                          "passed":  172
+                      },
+    "browser":  {
+                    "skipped":  0,
+                    "expected_failures":  0,
+                    "gallery_authorship_passed":  11,
+                    "settings_widths":  [
+                                            320,
+                                            390,
+                                            768,
+                                            1440
+                                        ],
+                    "doi_scenarios":  [
+                                          "button",
+                                          "enter",
+                                          "paste",
+                                          "404",
+                                          "503",
+                                          "invalid JSON"
+                                      ],
+                    "portal_passed":  23,
+                    "unique_passed":  34,
+                    "failed":  0,
+                    "settings_repeated_passed":  4
+                },
+    "postman":  {
+                    "pending_count":  2,
+                    "exit":  0,
+                    "simulation_logged_requests":  6,
+                    "failed":  0,
+                    "passed":  2
+                },
+    "build":  {
+                  "success":  true,
+                  "output":  "unique temporary directory"
+              },
+    "lint":  {
+                 "errors":  0,
+                 "warnings":  77,
+                 "changed_files_warnings":  0
+             },
+    "live_services_verified":  false,
+    "catalog_rows":  100,
+    "catalog_not_run_labels_preserved":  true
+}

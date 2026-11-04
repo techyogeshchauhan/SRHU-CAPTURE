@@ -19,6 +19,20 @@ MAX_CO_AUTHORS = 20
 _URL = re.compile(r"^https?://\S+$", re.I)
 
 
+class IprTypeCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str) -> str:
+        name = " ".join(value.split())
+        if not name or any(ord(char) < 32 for char in name):
+            raise ValueError("Enter a valid IPR category name.")
+        if name.casefold() == "other":
+            raise ValueError("Give the category a specific name instead of Other.")
+        return name
+
+
 def _clean_text(value: str | None) -> str | None:
     if value is None:
         return None
@@ -54,6 +68,9 @@ class _RecordFields(BaseModel):
     outcome_status: str | None = Field(default=None, max_length=40)
     details: dict | None = None
     link: str | None = Field(default=None, max_length=600)
+    # Journal/conference roles keyed by selected faculty ID. Missing roles are allowed
+    # in drafts; recording requires a choice for every selected author.
+    authorship_by_faculty: dict[str, str] | None = Field(default=None, max_length=MAX_CO_AUTHORS + 1)
 
     @field_validator("title")
     @classmethod

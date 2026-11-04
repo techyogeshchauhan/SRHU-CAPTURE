@@ -34,6 +34,9 @@ export function fetchResearchCategories() {
 
 // ---------------------------------------------------------------- authors
 
+export const listIprTypes = () => apiJson("/research/ipr-types");
+export const addIprType = (name) => apiJson("/research/ipr-types", { method: "POST", body: { name } });
+
 export const listResearch = (params, options) => apiJson(`/research/records${query(params)}`, options);
 
 export const getResearch = (id) => apiJson(`/research/records/${id}`);
@@ -75,6 +78,9 @@ export const addFaculty = (body) => apiJson("/research/faculty", { method: "POST
 
 export const deanListResearch = (params, options) =>
   apiJson(`/dean/research/records${query(params)}`, options);
+
+export const deanResearchSuggestions = (params, options) =>
+  apiJson(`/dean/research/search-suggestions${query(params)}`, options);
 
 export const deanGetResearch = (id) => apiJson(`/dean/research/records/${id}`);
 

@@ -63,6 +63,7 @@ from app.models.documents import (
 from app.schemas.research import (
     CorrectionFlagRequest,
     DuplicateCheckRequest,
+    IprTypeCreateRequest,
     DeanRemarksRequest,
     RequiredRemarksRequest,
     ResearchBulkDeleteRequest,
@@ -84,6 +85,7 @@ from app.services import email_service
 from app.services.audit_service import log_audit_event
 from app.services.research_identifiers import identifiers_of, match_label
 from app.services.research_reminders import reminders_for
+from app.services.research_ipr_types import add_ipr_type, list_ipr_types
 from app.services.upload_config_service import get_upload_limits
 from app.services.research_categories import (
     DetailsError,
@@ -125,7 +127,7 @@ EVIDENCE_EXTENSIONS = (".pdf", ".jpg", ".jpeg", ".png", ".webp")
 
 # Fields compared when a verified record is edited, and kept in the snapshot
 # the Dean compares a re-verification against.
-SNAPSHOT_FIELDS = ("title", "record_date", "outcome_status", "details", "abstract", "link")
+SNAPSHOT_FIELDS = ("title", "record_date", "outcome_status", "details", "abstract", "link", "authorship_by_faculty")
 
 
 # ============================================================
@@ -272,7 +274,43 @@ def _missing_for_submission(record: dict) -> list[str]:
         except DetailsError:
             absent = []
         missing.extend(absent)
+    if category.key in {"journal", "conference"} and "authorship_by_faculty" in record:
+        roles = record.get("authorship_by_faculty") or {}
+        if any(not roles.get(fid) for fid in authors_of(record)):
+            missing.append("Authorship for every selected author")
     return missing
+
+
+def _publication_authorship(category, roles, faculty_id, co_faculty_ids, details, kept=None):
+    """Validate roles against the selected authors; keep the legacy owner field."""
+    if category.key not in {"journal", "conference"}:
+        if roles:
+            raise _bad_request("Authorship roles apply only to journal publications and conference papers.")
+        return None
+    if roles is None:
+        return None
+    selected = {faculty_id, *co_faculty_ids}
+    if set(roles) - selected:
+        raise _bad_request("Choose an author before assigning their authorship.")
+    options = next(field.options for field in category.fields if field.key == "author_position")
+    cleaned = {}
+    for fid, value in roles.items():
+        value = value.strip()
+        if not value:
+            continue
+        if (value not in options and value != (kept or {}).get(fid)
+                and not (fid == faculty_id and value == details.get("author_position"))):
+            raise _bad_request("Choose a valid authorship role for each author.")
+        cleaned[fid] = value
+    # Existing clients and reports use author_position for the record owner.
+    owner_role = details.get("author_position")
+    if faculty_id in cleaned and cleaned[faculty_id] != owner_role:
+        raise _bad_request("The selected author's authorship must match author_position.")
+    if owner_role:
+        cleaned[faculty_id] = owner_role
+    else:
+        cleaned.pop(faculty_id, None)
+    return cleaned
 
 
 def _attach_people(items: list[dict]) -> None:
@@ -753,6 +791,21 @@ def evidence_limits() -> dict:
     }
 
 
+@router.get("/research/ipr-types")
+def get_ipr_types(authorization: str | None = Header(default=None)):
+    get_current_user(authorization)
+    return {"success": True, "ipr_types": list_ipr_types()}
+
+
+@router.post("/research/ipr-types", status_code=status.HTTP_201_CREATED)
+def create_ipr_type(payload: IprTypeCreateRequest, authorization: str | None = Header(default=None)):
+    user = _author(authorization)
+    name, created = add_ipr_type(payload.name, user["id"])
+    return JSONResponse(status_code=201 if created else 200, content={
+        "success": True, "ipr_type": name, "created": created, "ipr_types": list_ipr_types(),
+    })
+
+
 @router.get("/research/categories")
 def list_categories(authorization: str | None = Header(default=None)):
     """Every category's fields, outcomes and evidence tags, for the forms."""
@@ -936,7 +989,7 @@ def list_records(
     counts = _status_counts(base, RESEARCH_VERIFICATION_STATUSES)
 
     total = research_records.count_documents(query)
-    cursor = research_records.find(query).sort([("updated_at", DESCENDING)])
+    cursor = research_records.find(query).sort([("updated_at", DESCENDING), ("_id", DESCENDING)])
     records = list(_page(cursor, skip, limit))
     items = _present(request, records, user)
     return {
@@ -1101,6 +1154,9 @@ def create_record(
 
     outcome = _outcome_or_400(category, payload.outcome_status)
     details, _ = _clean_or_400(category, payload.details, outcome)
+    if payload.authorship_by_faculty is not None and user.get("role") != "event_manager":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the Event Manager assigns authorship roles.")
+    roles = _publication_authorship(category, payload.authorship_by_faculty, faculty_id, co_faculty_ids, details)
 
     document = new_research_record_document(
         faculty_id=faculty_id,
@@ -1113,6 +1169,8 @@ def create_record(
         link=payload.link,
     )
     document["co_faculty_ids"] = co_faculty_ids
+    if roles is not None:
+        document["authorship_by_faculty"] = roles
     document["identifiers"] = identifiers_of(category.key, document["title"], details)
     document["history"] = [new_history_entry(action="created", status="draft", actor=user)]
     result = research_records.insert_one(document)
@@ -1212,6 +1270,20 @@ def update_record(
         changes["outcome_status"] = outcome
     if "details" in fields:
         changes["details"], _ = _clean_or_400(category, fields["details"], outcome, record.get("details"))
+
+    if fields.get("authorship_by_faculty") is not None and user.get("role") != "event_manager":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the Event Manager assigns authorship roles.")
+    if fields.get("authorship_by_faculty") is not None or "authorship_by_faculty" in record:
+        co_ids = changes.get("co_faculty_ids", record.get("co_faculty_ids") or [])
+        roles = fields.get("authorship_by_faculty")
+        if roles is None:
+            roles = {fid: role for fid, role in (record.get("authorship_by_faculty") or {}).items()
+                     if fid in {record["faculty_id"], *co_ids}}
+            roles.pop(record["faculty_id"], None)
+        changes["authorship_by_faculty"] = _publication_authorship(
+            category, roles, record["faculty_id"], co_ids,
+            changes.get("details", record.get("details") or {}), record.get("authorship_by_faculty"),
+        )
 
     if "title" in changes or "details" in changes:
         changes["identifiers"] = identifiers_of(
@@ -1738,6 +1810,62 @@ def _dean_counts(base: dict) -> dict:
     return counts
 
 
+@router.get("/dean/research/search-suggestions")
+def dean_search_suggestions(
+    authorization: str | None = Header(default=None),
+    q: str = Query(default="", max_length=200),
+    status_filter: str = Query(default=MANAGER_SUBMISSIONS, alias="status", max_length=30),
+    category: str | None = Query(default=None, max_length=30),
+    academic_year: str | None = Query(default=None, max_length=10),
+    faculty_id: str | None = Query(default=None, max_length=40),
+    start_date: str | None = Query(default=None, max_length=10),
+    end_date: str | None = Query(default=None, max_length=10),
+    limit: int = Query(default=20, ge=1, le=30),
+):
+    """Titles and faculty from the Dean's filtered records, across all pages."""
+    _dean(authorization)
+    base = dean_status_query(status_filter.strip().lower())
+    _apply_filters(base, category=category, academic_year=academic_year, faculty_id=faculty_id)
+    apply_date_range(base, start_date, end_date)
+    text = q.strip()
+    if not text:
+        return {"success": True, "suggestions": []}
+    pattern = {"$regex": re.escape(text), "$options": "i"}
+    suggestions = {}
+    for row in research_records.find({**base, "title": pattern}, {"title": 1}).sort(
+        [("title", ASCENDING), ("_id", ASCENDING)]
+    ).limit(limit):
+        title = row.get("title") or ""
+        value = title[:200]
+        suggestions[("title", value.casefold())] = {"kind": "title", "value": value, "label": title}
+
+    faculty_ids = set(research_records.distinct("faculty_id", base))
+    faculty_ids.update(research_records.distinct("co_faculty_ids", base))
+    object_ids = [oid for oid in (to_object_id(fid) for fid in faculty_ids) if oid is not None]
+    if object_ids:
+        people = users.find(
+            {"_id": {"$in": object_ids}, "role": "teacher", "$or": [{"name": pattern}, {"email": pattern}]},
+            {"name": 1, "email": 1},
+        ).sort([("name", ASCENDING), ("_id", ASCENDING)]).limit(limit)
+        for person in people:
+            name = person.get("name") or person.get("email") or ""
+            value = name if text.casefold() in name.casefold() else person.get("email") or name
+            value = value[:200]
+            faculty_id = str(person["_id"])
+            suggestions[("faculty", faculty_id)] = {
+                "kind": "faculty", "value": value, "label": name,
+                "faculty_id": faculty_id, "email": person.get("email") or "",
+            }
+
+    groups = {kind: sorted(
+        (item for item in suggestions.values() if item["kind"] == kind),
+        key=lambda item: (not item["value"].casefold().startswith(text.casefold()), item["value"].casefold()),
+    ) for kind in ("faculty", "title")}
+    # Neither many matching titles nor many matching names hide the other kind.
+    ranked = [groups[kind][index] for index in range(limit) for kind in groups if index < len(groups[kind])]
+    return {"success": True, "suggestions": ranked[:limit]}
+
+
 @router.get("/dean/research/records")
 def dean_list_records(
     request: Request,
@@ -1773,6 +1901,7 @@ def dean_list_records(
         sort = [("record_date", DESCENDING), ("updated_at", DESCENDING)]
     else:
         sort = [("updated_at", DESCENDING)]
+    sort.append(("_id", ASCENDING if wanted == "submitted" else DESCENDING))
     total = research_records.count_documents(query)
     records = list(_page(research_records.find(query).sort(sort), skip, limit))
     items = _present(request, records, user)

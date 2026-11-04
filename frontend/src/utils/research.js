@@ -126,6 +126,11 @@ export function changesSinceVerified(record, category) {
   }
   push("Abstract", snapshot.abstract, record.abstract);
   push("Link", snapshot.link, record.link);
+  if (snapshot.authorship_by_faculty || record.authorship_by_faculty) {
+    for (const person of [record.faculty, ...(record.co_faculty || [])].filter(Boolean)) {
+      push(`Authorship for ${person.name}`, snapshot.authorship_by_faculty?.[person.id], record.authorship_by_faculty?.[person.id]);
+    }
+  }
 
   const before = new Set((snapshot.evidence || []).map((e) => e.id));
   const after = new Set((record.evidence || []).map((e) => e.id));

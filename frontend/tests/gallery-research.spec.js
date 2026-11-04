@@ -81,15 +81,15 @@ for (const [role, width] of [["teacher", 1440], ["event_manager", 1440], ["event
     const headers = await signIn(page, request, manager ? "vishal@srhu.edu.in" : "meera@srhu.edu.in");
     const title = `Browser patent ${role} ${width}`;
     await page.goto(`/${role}/research/new`);
-    await page.getByRole("radio", { name: /^Patent/ }).click();
-    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await page.getByLabel("Select research type").selectOption("patent");
     if (manager) {
-      await page.getByRole("combobox", { name: /Faculty Name/ }).fill("Meera");
+      await page.getByRole("combobox", { name: /Name of inventor/ }).fill("Meera");
       await page.getByRole("option", { name: /Meera Joshi/ }).click();
     }
-    await page.getByLabel(/^Title of the invention/).fill(title);
+    await page.getByLabel(/^Title/).fill(title);
     await page.getByLabel(/^Filing date/).fill("01/10/2026");
-    await page.getByLabel(/^Inventors/).fill("Meera Joshi");
+    await page.getByLabel(/^IPR type/).selectOption("Patent");
+    await page.getByLabel(/^All inventors/).fill("Meera Joshi");
     await page.getByLabel(/^Patent office/).selectOption("India (IPO)");
     await page.getByLabel(/^Application number/).fill(`BROWSER-${role}-${width}`);
     await page.getByRole("button", { name: "Save draft", exact: true }).click();
@@ -97,9 +97,9 @@ for (const [role, width] of [["teacher", 1440], ["event_manager", 1440], ["event
     const id = new URL(page.url()).pathname.split("/").pop();
     await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Edit", exact: true }).click();
-    await expect(page.getByLabel(/^Title of the invention/)).toHaveValue(title);
+    await expect(page.getByLabel(/^Title/)).toHaveValue(title);
     await expect(page.getByLabel(/^Filing date/)).toHaveValue("01/10/2026");
-    await page.getByLabel(/^Title of the invention/).fill(`${title} updated`);
+    await page.getByLabel(/^Title/).fill(`${title} updated`);
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
     await expect(page.getByRole("heading", { name: `${title} updated`, exact: true })).toBeVisible();
     const saved = await request.get(`${API}/research/records/${id}`, { headers });
@@ -111,7 +111,7 @@ for (const [role, width] of [["teacher", 1440], ["event_manager", 1440], ["event
     expect(submitted.verification_status).toBe(manager ? "verified" : "submitted");
     if (manager) {
       await page.getByRole("link", { name: "Update", exact: true }).click();
-      await page.getByLabel(/^Title of the invention/).fill(`${title} accepted update`);
+      await page.getByLabel(/^Title/).fill(`${title} accepted update`);
       await page.getByRole("button", { name: "Save changes", exact: true }).click();
       await expect(page.getByRole("heading", { name: `${title} accepted update`, exact: true })).toBeVisible();
       const updated = (await (await request.get(`${API}/research/records/${id}`, { headers })).json()).record;

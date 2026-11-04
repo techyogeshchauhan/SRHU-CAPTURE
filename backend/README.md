@@ -53,6 +53,19 @@ private network by running this once in an Administrator PowerShell:
 powershell -ExecutionPolicy Bypass -File scripts\allow-lan-firewall.ps1
 ```
 
+If port 8001 works on the host but times out on other computers, an explicit
+Python application block can override those allow rules. Pass the exact backend
+Python path to also disable its matching Private-only inbound TCP block:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\allow-lan-firewall.ps1 -BackendPythonPath "$env:USERPROFILE\.conda\envs\dean\python.exe"
+```
+
+Run that command from Administrator PowerShell. Add `-WhatIf` to inspect the
+plan without changing rules or requiring elevation. Other applications,
+Public-profile rules and UDP rules are untouched. Broader block rules require
+manual review; the helper refuses to change them.
+
 The helper allows only TCP ports 8000 and 8001 from the local subnet on the
 Private network profile. Port 8001 is used by the current frontend `.env`; the
 default `run.py` backend uses port 8000. It does not open the database port.

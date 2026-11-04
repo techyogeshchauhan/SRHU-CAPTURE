@@ -124,6 +124,8 @@ upload_sessions = db["upload_sessions"]
 # The research portfolio (routers/research.py): one document per paper,
 # patent, grant ..., its evidence files embedded.
 research_records = db["research_records"]
+# Reusable custom IPR types. The normalized name is the unique MongoDB _id.
+research_ipr_types = db["research_ipr_types"]
 # Curated collections of verified records presented to the Dean
 # (routers/research_showcases.py).
 research_showcases = db["research_showcases"]

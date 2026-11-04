@@ -4,10 +4,17 @@ import { IconExternalLink } from "../teacher/icons";
 
 /** Everything the record says, as a definition list. Empty fields are left out. */
 export default function ResearchFacts({ record, category }) {
+  const people = [record.faculty, ...(record.co_faculty || [])].filter(Boolean);
+  const authorRoles = ["journal", "conference"].includes(record.category) && record.authorship_by_faculty;
   const rows = [
     { label: category?.date_label || "Date", value: record.record_date ? formatEventDay(record.record_date) : "" },
     { label: "Academic year", value: record.academic_year || "" },
-    ...(category?.fields || []).map((field) => ({
+    ...(authorRoles ? [{
+      label: "Authorship",
+      value: people.map((person) => `${person.name}: ${authorRoles[person.id] || "Not selected"}`).join("\n"),
+      wide: true,
+    }] : []),
+    ...(category?.fields || []).filter((field) => !(authorRoles && field.key === "author_position")).map((field) => ({
       label: field.label,
       value: formatFieldValue(field, record.details?.[field.key]),
       wide: field.type === "textarea",

@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app.database import _MONGODB_DB_NAME, _MONGODB_URI, research_records, users  # noqa: E402
 from app.models.documents import new_history_entry, new_research_record_document  # noqa: E402
 from app.services.research_categories import CATEGORIES, clean_details  # noqa: E402
+from app.services.research_identifiers import identifiers_of  # noqa: E402
 
 SEED_BATCH = "research-ui-sample-20261013-v1"
 SEED_MARKER = "seed_research_ui_demo.py"
@@ -28,7 +29,7 @@ TITLE_PREFIX = "[RESEARCH UI SAMPLE]"
 DEFAULT_COUNT = 125
 MIN_COUNT = 100
 MAX_COUNT = 500
-CATEGORY_KEYS = ("journal", "conference", "patent", "book", "other")
+CATEGORY_KEYS = ("journal", "conference", "patent", "book", "funded_project", "other")
 
 TOPICS = (
     "Himalayan medicinal plants and antimicrobial resistance",
@@ -128,11 +129,12 @@ def _day_for(index: int, rng: random.Random, today: date) -> date:
 def _record_content(category_key: str, number: int, faculty_name: str, record_day: date, rng: random.Random):
     topic = TOPICS[(number * 7) % len(TOPICS)]
     category = CATEGORIES[category_key]
+    fields = {field.key: field for field in category.fields}
 
     if category_key == "journal":
         outcome = "published"
         details = {
-            "author_position": rng.choice(category.fields[0].options),
+            "author_position": rng.choice(fields["author_position"].options),
             "journal": rng.choice(JOURNALS),
             "indexing": rng.sample(("SCI", "SCIE", "Scopus", "Web of Science", "PubMed", "Google Scholar"), rng.randint(1, 3)),
             "quartile": rng.choice(("Q1", "Q2", "Q3", "Q4")),
@@ -144,7 +146,8 @@ def _record_content(category_key: str, number: int, faculty_name: str, record_da
         outcome = "presented"
         conference, organiser, level = rng.choice(CONFERENCES)
         details = {
-            "presentation_type": rng.choice([o for o in CATEGORIES[category_key].fields[0].options if o != "Other"]),
+            "author_position": rng.choice(fields["author_position"].options),
+            "presentation_type": rng.choice([o for o in fields["presentation_type"].options if o != "Other"]),
             "mode": rng.choice(("Offline", "Online", "Hybrid")),
             "conference": conference,
             "organiser": organiser,
@@ -157,11 +160,13 @@ def _record_content(category_key: str, number: int, faculty_name: str, record_da
         outcome = rng.choice(("filed", "published", latest_patent_outcome))
         faculty_short = faculty_name.removeprefix("Dr. ")
         details = {
-            "ipr_type": "Patent",
+            "ipr_type": fields["ipr_type"].options[((number - 1) // len(CATEGORY_KEYS)) % len(fields["ipr_type"].options)],
             "inventors": f"{faculty_short}, {rng.choice(COAUTHORS)} and {rng.choice(COAUTHORS)}",
             "office": "India (IPO)",
             "application_number": f"IN{record_day.year}{number:07d}",
         }
+        if details["ipr_type"] == "Other":
+            details["ipr_type_other"] = "Utility Model (sample)"
         if outcome in ("published", "granted"):
             publication_day = min(record_day + timedelta(days=365), date.today())
             details["publication_date"] = publication_day.isoformat()
@@ -171,7 +176,7 @@ def _record_content(category_key: str, number: int, faculty_name: str, record_da
         title = f"A system for {topic}"
     elif category_key == "book":
         outcome = rng.choice(("accepted", "published"))
-        book_type = rng.choice(CATEGORIES[category_key].fields[0].options)
+        book_type = rng.choice(fields["book_type"].options)
         details = {
             "book_type": book_type,
             "authors": f"{faculty_name}, {rng.choice(COAUTHORS)}",
@@ -182,6 +187,19 @@ def _record_content(category_key: str, number: int, faculty_name: str, record_da
             title = f"Chapter: {topic.title()}"
         else:
             title = f"{topic.title()}: Research and Practice"
+    elif category_key == "funded_project":
+        outcome = rng.choice(("ongoing", "completed"))
+        funding_type = rng.choice(fields["funding_type"].options)
+        details = {
+            "funding_type": funding_type,
+            "role": rng.choice(fields["role"].options),
+            "amount": rng.choice((250000, 500000, 1200000, 2500000)),
+        }
+        if funding_type == "Extramural":
+            details["funding_agency"] = rng.choice(("DST", "SERB", "ICMR", "DBT"))
+        if outcome == "completed":
+            details["end_date"] = min(record_day + timedelta(days=365), date.today()).isoformat()
+        title = f"Research programme on {topic}"
     else:
         outcome = "recorded"
         kind, organisation, description = ACHIEVEMENTS[(number * 3) % len(ACHIEVEMENTS)]
@@ -222,6 +240,13 @@ def build_records(count: int, faculty: list[dict], manager: dict, *, today: date
             outcome_status=outcome,
             details=details,
         )
+        if category_key in ("journal", "conference"):
+            record["authorship_by_faculty"] = {faculty_member["id"]: details["author_position"]}
+            coauthor = faculty[number % len(faculty)]
+            if coauthor["id"] != faculty_member["id"]:
+                record["co_faculty_ids"] = [coauthor["id"]]
+                record["authorship_by_faculty"][coauthor["id"]] = "Co-author"
+        record["identifiers"] = identifiers_of(category_key, marked_title, details)
         now = datetime.now(timezone.utc)
         record.update(
             seed_batch=SEED_BATCH,
@@ -242,7 +267,7 @@ def build_records(count: int, faculty: list[dict], manager: dict, *, today: date
                 note="Seeded as an Event Manager record; no Dean approval is required.",
             ),
         ]
-        snapshot_keys = ("title", "record_date", "outcome_status", "details", "abstract", "link")
+        snapshot_keys = ("title", "record_date", "outcome_status", "details", "abstract", "link", "authorship_by_faculty")
         record["verified_snapshot"] = {key: record.get(key) for key in snapshot_keys}
         record["verified_snapshot"]["evidence"] = []
         records.append(record)
