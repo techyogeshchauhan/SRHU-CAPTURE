@@ -89,3 +89,41 @@ test("a route evaluation error shows a generic fallback without auto-refresh", a
   await expect(page.getByRole("button", { name: "Reload page" })).toBeVisible();
   expect(documents()).toBe(1);
 });
+
+test("first login escapes cached old HTML when its dashboard files have been removed", async ({ page, request }) => {
+  const { oldHtml, previousDashboard } = await (await request.get("/__previous-release.json")).json();
+  const documents = await setup(page);
+  let staleDocuments = 0;
+  await page.route("**/*", (route) => {
+    if (route.request().resourceType() !== "document") return route.fallback();
+    const url = new URL(route.request().url());
+    // Model an intermediary serving stale HTML even after an ordinary reload.
+    if (!url.searchParams.has("__cc_reload")) {
+      staleDocuments += 1;
+      return route.fulfill({ contentType: "text/html", body: oldHtml });
+    }
+    return route.continue();
+  });
+  await page.route(`**/${previousDashboard}`, (route) => route.fulfill({ status: 404, body: "Removed old dashboard" }));
+  await login(page);
+  await expect(page.locator("main h1")).toBeVisible();
+  await expect(page).toHaveURL(/\/event_manager\/dashboard$/);
+  expect(staleDocuments).toBe(1);
+  expect(documents()).toBe(2);
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("cc_auth_session")).access_token)).toBe("chunk-test-token");
+  expect(await page.evaluate(() => localStorage.getItem("cc_teacher_drafts_chunk-test-manager"))).toBe("[]");
+});
+
+test("a tab from a previous release logs in without a refresh when its assets are retained", async ({ page, request }) => {
+  const { oldHtml, previousDashboard } = await (await request.get("/__previous-release.json")).json();
+  const documents = await setup(page);
+  await page.route("**/login", (route) => route.request().resourceType() === "document"
+    ? route.fulfill({ contentType: "text/html", body: oldHtml })
+    : route.fallback());
+  const previousChunk = page.waitForResponse((response) => response.url().endsWith(`/${previousDashboard}`) && response.ok());
+  await login(page);
+  await previousChunk;
+  await expect(page.locator("main h1")).toBeVisible();
+  await expect(page).toHaveURL(/\/event_manager\/dashboard$/);
+  expect(documents()).toBe(1);
+});

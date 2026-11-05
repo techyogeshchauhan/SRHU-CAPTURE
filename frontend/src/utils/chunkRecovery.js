@@ -1,5 +1,20 @@
 const RELOAD_KEY = "cc_chunk_reload_at";
 const RELOAD_COOLDOWN_MS = 60_000;
+const RELOAD_QUERY = "__cc_reload";
+
+/** Bypass cached HTML as well as the browser's failed module map. */
+export function reloadApp(browser = window) {
+  const url = new URL(browser.location.href);
+  url.searchParams.set(RELOAD_QUERY, `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  browser.location.replace(url.href);
+}
+
+function clearReloadQuery(browser) {
+  const url = new URL(browser.location.href);
+  if (!url.searchParams.has(RELOAD_QUERY)) return;
+  url.searchParams.delete(RELOAD_QUERY);
+  browser.history.replaceState(browser.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+}
 
 export function isChunkLoadError(error) {
   const message = typeof error === "string" ? error : error?.message || "";
@@ -18,7 +33,7 @@ export function recoverChunkLoad(error, browser = window) {
     const previous = Number(browser.sessionStorage.getItem(RELOAD_KEY));
     if (previous > 0 && now - previous < RELOAD_COOLDOWN_MS) return false;
     browser.sessionStorage.setItem(RELOAD_KEY, String(now));
-    browser.location.reload();
+    reloadApp(browser);
     return true;
   } catch {
     // Without persistent storage, leave recovery to the visible reload button.
@@ -27,6 +42,8 @@ export function recoverChunkLoad(error, browser = window) {
 }
 
 export function installChunkRecovery(browser = window) {
+  // The fresh entry has loaded; keep the original app URL in history and links.
+  clearReloadQuery(browser);
   const onPreloadError = (event) => {
     // Let React's error boundary handle persistent failures and runtime errors.
     if (recoverChunkLoad(event.payload, browser)) event.preventDefault();

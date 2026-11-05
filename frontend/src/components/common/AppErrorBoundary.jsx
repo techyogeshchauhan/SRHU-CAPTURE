@@ -1,5 +1,5 @@
 import { Component } from "react";
-import { isChunkLoadError } from "../../utils/chunkRecovery";
+import { isChunkLoadError, reloadApp } from "../../utils/chunkRecovery";
 
 /** Suspense handles waiting; this handles a rejected route import. */
 export default class AppErrorBoundary extends Component {
@@ -27,7 +27,7 @@ export default class AppErrorBoundary extends Component {
               ? "Some app files are unavailable. Reload to try the latest version. If this continues, please contact the administrator."
               : "Please reload the page and try again. If this continues, please contact the administrator."}
           </p>
-          <button className="btn btn-primary mt-6" onClick={() => window.location.reload()}>
+          <button className="btn btn-primary mt-6" onClick={() => reloadApp()}>
             Reload page
           </button>
         </div>

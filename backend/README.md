@@ -252,7 +252,7 @@ web root (below, `/srv/campus-capture/frontend/dist`).
         # Every app URL falls back here: always revalidate the entry document.
         location = /index.html {
             expires off;
-            add_header Cache-Control "no-cache" always;
+            add_header Cache-Control "no-cache, must-revalidate" always;
         }
         location /assets/ {
             try_files $uri =404;
@@ -289,3 +289,10 @@ cleanup separately with a retention period appropriate for long-lived tabs.
 Keep HTML on `Cache-Control: no-cache` (including SPA deep links); immutable
 caching belongs to hashed assets only. Validate with `nginx -t` before reloading
 nginx. See [the missing-chunk diagnosis and verification](../docs/qa/2026-11-05/EVENT_MANAGER_CHUNK_RECOVERY.md).
+
+The frontend location blocks are also available as the ready-to-include
+[`frontend/nginx-spa.conf`](../frontend/nginx-spa.conf). Replace the equivalent
+location blocks in the existing frontend `server` block with an `include` of
+that file at its actual server path. Keep the existing root, hostnames, TLS and
+API proxy settings. Vite builds now retain older hashed assets by default;
+copying to a different web root must preserve those assets as well.
