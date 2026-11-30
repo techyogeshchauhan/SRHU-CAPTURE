@@ -21,7 +21,7 @@ import {
 
 const BULLETS = [
   "Create and submit event proposals in minutes",
-  "Attach the documents and media a Dean needs to decide",
+  "Attach the documents and media a Director needs to decide",
   "Follow every submission through to its decision",
 ];
 
@@ -173,7 +173,7 @@ function Register() {
       blurb="A unified institutional platform to create, manage and track campus events across Swami Rama Himalayan University."
       bullets={BULLETS}
       formTitle="Create your account"
-      formSubtitle="Register with your institutional email to submit events for Dean approval."
+      formSubtitle="Register with your institutional email to submit events for Director approval."
       footer={
         <>
           Already have an authorized account?{" "}

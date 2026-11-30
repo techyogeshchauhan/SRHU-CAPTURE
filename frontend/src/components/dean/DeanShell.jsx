@@ -89,12 +89,12 @@ export default function DeanShell({
   }, [menuOpen]);
 
   const initials = initialsOf(profile?.name, profile?.email);
-  const displayName = profile?.name || "Dean";
+  const displayName = profile?.name || "Director";
 
   // Deans and superadmins are provisioned rather than self-registered, so most
   // carry no designation and fall back to the role -- which is all this line
   // used to be able to say for anyone.
-  const accountSubtitle = profile?.designation?.trim() || profile?.department?.trim() || "Dean";
+  const accountSubtitle = profile?.designation?.trim() || profile?.department?.trim() || "Director";
 
   const account = (compact = false) => (
     <>
@@ -129,7 +129,7 @@ export default function DeanShell({
             <div className="min-w-0 leading-tight">
               <p className="wordmark truncate">Campus Capture</p>
               <p className="truncate text-[11px] font-medium text-muted">
-                Dean Panel
+                Director Panel
                 <span className="hidden sm:inline"> · Swami Rama Himalayan University</span>
               </p>
             </div>
@@ -137,7 +137,7 @@ export default function DeanShell({
 
           {/* The rail carries the same links, but the header row keeps them
               reachable when the rail is off-screen. */}
-          <nav className="hidden items-center gap-5 xl:flex" aria-label="Dean sections">
+          <nav className="hidden items-center gap-5 xl:flex" aria-label="Director sections">
             {NAV.map((item) => (
               <Link
                 key={item.key}
@@ -236,7 +236,7 @@ export default function DeanShell({
         >
           <p className="rail-label px-3 pb-2.5">Navigation</p>
 
-          <nav className="space-y-1" aria-label="Dean navigation">
+          <nav className="space-y-1" aria-label="Director navigation">
             {NAV.map((item) => (
               <Link
                 key={item.key}

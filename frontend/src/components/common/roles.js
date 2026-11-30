@@ -17,7 +17,7 @@ export const ROLE_TRACK = {
 
 export const ROLE_LABEL = {
   teacher: "Teacher",
-  dean: "Dean",
+  dean: "Director",
   superadmin: "Super Admin",
   event_manager: "Event Manager",
 };

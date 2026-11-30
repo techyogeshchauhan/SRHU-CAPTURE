@@ -84,7 +84,7 @@ const VERIFIED_OPTIONS = [
 const SOURCE_OPTIONS = [
   { key: "all", label: "Any source" },
   { key: "imported", label: "Imported from Excel" },
-  { key: "added", label: "Added by Dean" },
+  { key: "added", label: "Added by Director" },
   { key: "registered", label: "Self-registered / onboarded" },
 ];
 
@@ -166,10 +166,10 @@ const ACTIONS = {
   },
   promote: {
     eyebrow: "Change role",
-    title: "Promote to Dean?",
+    title: "Promote to Director?",
     body: (name) =>
-      `${name} will become a Dean: they will review, approve and reject event proposals from every teacher and manage Teacher accounts. They will be signed out and must sign in again. You will no longer be able to manage this account from here.`,
-    confirm: "Promote to Dean",
+      `${name} will become a Director: they will review, approve and reject event proposals from every teacher and manage Teacher accounts. They will be signed out and must sign in again. You will no longer be able to manage this account from here.`,
+    confirm: "Promote to Director",
     busy: "Promoting…",
     tone: "btn-brand",
     Icon: IconAward,
@@ -563,10 +563,10 @@ export default function Teachers() {
     >
       <div className="mx-auto w-full max-w-wrap px-5 py-8 sm:px-8">
         <PageHero
-          eyebrow="Dean Panel"
+          eyebrow="Director Panel"
           title="Teacher"
           accent="Management"
-          subtitle="Every Teacher account at Swami Rama Himalayan University. Invite teachers, reset passwords, edit profiles, manage access and promote teachers to Dean."
+          subtitle="Every Teacher account at Swami Rama Himalayan University. Invite teachers, reset passwords, edit profiles, manage access and promote teachers to Director."
           actions={
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               <button type="button" onClick={refreshAll} disabled={loading} className="btn btn-ghost">
@@ -1327,7 +1327,7 @@ function SourceChips({ teacher }) {
     return (
       <span className="chip chip-sm chip-track" style={{ "--track": ROLE_TRACK.teacher }}>
         <IconUserPlus className="h-3 w-3" />
-        Added by Dean
+        Added by Director
       </span>
     );
   }
@@ -1518,7 +1518,7 @@ function RowActions({ teacher, emailConfigured, onAct, onEdit }) {
           },
           {
             key: "promote",
-            label: "Promote to Dean",
+            label: "Promote to Director",
             Icon: IconAward,
             disabled: !active,
             hint: !active ? "Activate the account first" : null,
@@ -2019,7 +2019,7 @@ const ACTIVITY_LABEL = {
   user_deleted: "Deleted teacher permanently",
   user_activated: "Reactivated teacher",
   user_deactivated: "Deactivated teacher",
-  role_change: "Promoted to Dean",
+  role_change: "Promoted to Director",
 };
 
 function ActivityPanel({ refreshKey }) {

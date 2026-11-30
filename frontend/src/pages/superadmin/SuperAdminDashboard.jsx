@@ -128,9 +128,9 @@ function SuperAdminDashboard() {
     },
     {
       key: "deans",
-      label: "Deans",
+      label: "Directors",
       value: stats.deans,
-      hint: "View deans",
+      hint: "View directors",
       to: "/superadmin/users?role=dean",
       track: ROLE_TRACK.dean,
       Icon: IconAward,
@@ -139,7 +139,7 @@ function SuperAdminDashboard() {
       key: "pending",
       label: "Pending Events",
       value: stats.pending_events,
-      hint: "Awaiting a Dean decision",
+      hint: "Awaiting a Director decision",
       track: trackOf("pending"),
       Icon: IconClock,
     },
@@ -147,7 +147,7 @@ function SuperAdminDashboard() {
 
   const roleShare = [
     { key: "teacher", label: "Teachers", value: stats.teachers, track: ROLE_TRACK.teacher },
-    { key: "dean", label: "Deans", value: stats.deans, track: ROLE_TRACK.dean },
+    { key: "dean", label: "Directors", value: stats.deans, track: ROLE_TRACK.dean },
     { key: "superadmin", label: "Super Admins", value: stats.superadmins, track: ROLE_TRACK.superadmin },
     { key: "event_manager", label: "Event Managers", value: stats.event_managers, track: ROLE_TRACK.event_manager },
   ];
@@ -177,9 +177,9 @@ function SuperAdminDashboard() {
       to: "/superadmin/create-dean",
       track: "#10B981",
       Icon: IconUserPlus,
-      title: "Create Dean",
-      body: "Register a verified Dean account with a temporary password to oversee events.",
-      cta: "Create a Dean",
+      title: "Create Director",
+      body: "Register a verified Director account with a temporary password to oversee events.",
+      cta: "Create a Director",
     },
     {
       key: "create-event-manager",
@@ -209,7 +209,7 @@ function SuperAdminDashboard() {
       profile={profile}
       onLogout={handleLogout}
       railBadge={stats.total_users}
-      railNote="Roles decide what a person can do: teachers propose events, Deans approve them, super admins manage accounts."
+      railNote="Roles decide what a person can do: teachers propose events, Directors approve them, super admins manage accounts."
     >
       <div className="mx-auto w-full max-w-wrap px-5 py-8 sm:px-8">
 
@@ -231,7 +231,7 @@ function SuperAdminDashboard() {
               </button>
               <Link to="/superadmin/create-dean" className="btn btn-primary">
                 <IconUserPlus />
-                Create Dean
+                Create Director
               </Link>
             </>
           }

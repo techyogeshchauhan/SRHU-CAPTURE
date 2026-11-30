@@ -148,7 +148,7 @@ function EventTypeSelect({
         onClose={() => !saving && setAddOpen(false)}
         eyebrow="Event types"
         title="Add a new event type"
-        subtitle="It becomes selectable for every teacher, and the Dean can filter by it."
+        subtitle="It becomes selectable for every teacher, and the Director can filter by it."
         footer={
           <>
             <button

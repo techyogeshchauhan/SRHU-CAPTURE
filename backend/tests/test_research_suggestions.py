@@ -64,7 +64,8 @@ class ResearchSuggestionTests(ResearchFixture, unittest.TestCase):
         self.record("Gene journal", co_faculty_ids=[str(OTHER_TEACHER_ID)])
         self.record("Gene book", category="book")
         self.record("Gene earlier", record_date="2024-01-01", academic_year="2023-24")
-        self.record("Gene teacher", verified_by={"role": "dean"})
+        # A teacher's own record, verified by the Dean: in the "verified" list.
+        self.record("Gene teacher", verified_by={"role": "dean"}, created_by_role="teacher")
         filters = dict(category="journal", academic_year="2026-27", start_date="2026-09-01", end_date="2026-10-31", faculty_id=str(OTHER_TEACHER_ID))
         self.assertEqual([item["value"] for item in self.suggest("gene", **filters)], ["Gene journal"])
         self.assertEqual(self.suggest("gene", category="patent"), [])

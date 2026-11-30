@@ -143,7 +143,7 @@ export default function SuperAdminEventDetails() {
       active="events"
       profile={profile}
       onLogout={handleLogout}
-      railNote="Read-only view. Approving, rejecting and reports are handled by the Deans."
+      railNote="Read-only view. Approving, rejecting and reports are handled by the Directors."
     >
       <div className="mx-auto w-full max-w-wrap px-5 py-8 sm:px-8">
         <Link to="/superadmin/events" className="btn btn-ghost btn-sm mb-5">
@@ -213,8 +213,8 @@ export default function SuperAdminEventDetails() {
                     <p className="mt-4 text-sm text-ink">
                       <span className="font-semibold">
                         {event.status === "revoked"
-                          ? "Why the Dean withdrew approval: "
-                          : "Dean's remarks: "}
+                          ? "Why the Director withdrew approval: "
+                          : "Director's remarks: "}
                       </span>
                       {getRefusalReason(event)}
                     </p>

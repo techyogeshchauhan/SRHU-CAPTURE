@@ -439,6 +439,8 @@ def update_event(event_id: str, payload: ManagedEventRequest, user: dict = Depen
         changes.update({
             "status": "pending",
             "submitted_at": utc_now(),
+            # Back in the queue, so back in the Dean's view if the Dean removed it.
+            "dean_removed_at": None,
             "rejection_reason": None,
             "revocation_reason": None,
             "revoked_at": None,
@@ -475,7 +477,7 @@ def update_event(event_id: str, payload: ManagedEventRequest, user: dict = Depen
         announce_to_deans(serialize(updated), action, user)
     return {
         "success": True,
-        "message": "Draft saved" if payload.save_as_draft else "Event submitted for Dean approval",
+        "message": "Draft saved" if payload.save_as_draft else "Event submitted for Director approval",
         "event": serialize(updated),
     }
 

@@ -191,7 +191,7 @@ export default function SuperAdminEvents() {
       active="events"
       profile={profile}
       onLogout={handleLogout}
-      railNote="Read-only: open any event to see its photos, videos and documents. Deans make the decisions."
+      railNote="Read-only: open any event to see its photos, videos and documents. Directors make the decisions."
     >
       <div className="mx-auto w-full max-w-wrap px-5 py-8 sm:px-8">
         <PageHero

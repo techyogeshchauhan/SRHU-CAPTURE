@@ -7,6 +7,7 @@ import EventsTable from "../../components/dean/EventsTable";
 import Modal from "../../components/teacher/Modal";
 import Pagination from "../../components/common/Pagination";
 import useTableQuery from "../../hooks/useTableQuery";
+import { getStatusBucket } from "../../utils/constants";
 import {
   IconAlertTriangle,
   IconArchiveRestore,
@@ -27,6 +28,8 @@ import { Link, useNavigate } from "react-router-dom";
  */
 
 function ArchiveActions({ event, isProcessing, onRestore, onDelete }) {
+  // One still waiting for the Director's decision is decided first, not deleted.
+  const waiting = getStatusBucket(event.status) === "pending";
   return (
     <>
       <Link
@@ -52,8 +55,12 @@ function ArchiveActions({ event, isProcessing, onRestore, onDelete }) {
       <button
         type="button"
         onClick={() => onDelete(event)}
-        disabled={isProcessing}
-        title="Delete this event permanently"
+        disabled={isProcessing || waiting}
+        title={
+          waiting
+            ? "Waiting for your decision: restore it, then approve or reject it first"
+            : "Delete this event from your list (its teacher or Event Manager keeps it)"
+        }
         className="btn btn-danger btn-xs"
       >
         <IconTrash />
@@ -150,7 +157,7 @@ function Archive() {
       setError("");
       await apiJson(`/dean/events/${event.id}`, { method: "DELETE" });
       setPendingDelete(null);
-      setSuccess(`"${event.event_name}" was deleted permanently.`);
+      setSuccess(`"${event.event_name}" was removed from your list. Its teacher or Event Manager still has it.`);
       await loadArchive();
     } catch (err) {
       setError(err?.message || "Failed to delete the event.");
@@ -196,7 +203,7 @@ function Archive() {
       <div className="flex min-h-0 flex-1 flex-col gap-4">
         <div className="glass flex flex-wrap items-center justify-between gap-4 px-5 py-4">
           <div>
-            <p className="eyebrow text-accent">Dean Panel</p>
+            <p className="eyebrow text-accent">Director Panel</p>
             <h1 className="h3 text-ink">Archive</h1>
           </div>
           <p className="prose-muted text-xs">
@@ -253,13 +260,14 @@ function Archive() {
         </div>
       </div>
 
-      {/* Deleting from the archive is the same irreversible action as deleting
-          from All Events, so it asks the same way. */}
+      {/* Deleting from the archive is the same action as deleting from All
+          Events (off the Director's view only, with no undo here), so it asks
+          the same way. */}
       <Modal
         open={Boolean(pendingDelete)}
         onClose={() => !processingId && setPendingDelete(null)}
         eyebrow="Delete"
-        title="Delete this event permanently?"
+        title="Delete this event from your list?"
         subtitle={pendingDelete?.event?.event_name || ""}
         footer={
           <>
@@ -280,14 +288,15 @@ function Archive() {
               }
             >
               {processingId ? <span className="spin h-3.5 w-3.5" /> : <IconTrash />}
-              Delete permanently
+              Delete from my list
             </button>
           </>
         }
       >
         <p className="text-sm text-ink">
-          This removes the event, its photos, videos, documents and any
-          generated report. It cannot be undone.
+          It disappears from your archive, events, counts, gallery and reports, and
+          cannot be brought back from here. Its teacher or Event Manager keeps it,
+          with its photos, videos, documents and any generated report.
         </p>
 
         <div className="field mt-4">

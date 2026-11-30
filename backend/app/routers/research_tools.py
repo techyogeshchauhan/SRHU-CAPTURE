@@ -128,7 +128,7 @@ def _export_query(
     end_date: str | None = None,
     faculty_id: str | None = None,
 ) -> dict:
-    if user.get("role") == "dean":
+    if core._reviewing(user):  # the Dean's review export (not their own research)
         base: dict = {}
         core._apply_filters(base, category=category, academic_year=academic_year, faculty_id=faculty_id)
         core.apply_date_range(base, start_date, end_date)
@@ -136,7 +136,7 @@ def _export_query(
         if search:
             base.update(search)
         wanted = (status_filter or "all").strip().lower()
-        return {**base, **core.dean_status_query(wanted)}
+        return core.dean_query(base, wanted)
 
     query = core._read_scope(user)
     # A teacher's scope already pins faculty_id; they cannot widen it.
@@ -174,8 +174,9 @@ def _register_export(
     records = list(core.research_records.find(query).sort([("record_date", DESCENDING)]))
     people = _people({fid for r in records for fid in core.authors_of(r)} | {faculty_id})
     stamp = date.today().isoformat()
-    # One faculty member's research: a portfolio named after them.
-    if user.get("role") == "teacher":
+    # One faculty member's research: a portfolio named after them (a teacher's,
+    # or the Dean's own, are always their own).
+    if user.get("role") == "teacher" or (user.get("role") == "dean" and not core._reviewing(user)):
         owner = user.get("name") or ""
     else:
         owner = (people.get((faculty_id or "").strip()) or {}).get("name")
@@ -220,8 +221,10 @@ def dean_export(
     )
 
 
-def _naac(academic_year: str | None) -> Response:
+def _naac(academic_year: str | None, *, dean: bool = False) -> Response:
     query: dict = {"verification_status": "verified"}
+    if dean:
+        query["dean_removed_at"] = None  # not what the Dean took off their list
     core._apply_filters(query, category=None, academic_year=academic_year, faculty_id=None)
     records = list(core.research_records.find(query))
     content = export_naac(records, _people({fid for r in records for fid in core.authors_of(r)}), period=_period(academic_year))
@@ -244,19 +247,24 @@ def dean_naac(
     academic_year: str | None = Query(default=None, max_length=10),
 ):
     core._dean(authorization)
-    return _naac(academic_year)
+    return _naac(academic_year, dean=True)
 
 
 # ============================================================
 # RESEARCH CV
 # ============================================================
 
-def _cv(faculty_id: str) -> Response:
+def _cv(faculty_id: str, *, dean: bool = False) -> Response:
     object_id = to_object_id(faculty_id)
-    person = core.users.find_one({"_id": object_id, "role": "teacher"}) if object_id else None
+    person = core.users.find_one(
+        {"_id": object_id, "role": {"$in": list(core.RESEARCHER_ROLES)}}
+    ) if object_id else None
     if not person:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Faculty member not found")
-    records = list(core.research_records.find({**core.authored_by(str(person["_id"])), "verification_status": "verified"}))
+    query = {**core.authored_by(str(person["_id"])), "verification_status": "verified"}
+    if dean:
+        query["dean_removed_at"] = None  # not what the Dean took off their list
+    records = list(core.research_records.find(query))
     content = build_research_cv(
         {
             "name": person.get("name") or person.get("email"),
@@ -279,7 +287,7 @@ def author_cv(faculty_id: str, authorization: str | None = Header(default=None))
 @router.get("/dean/research/faculty/{faculty_id}/cv.pdf")
 def dean_cv(faculty_id: str, authorization: str | None = Header(default=None)):
     core._dean(authorization)
-    return _cv(faculty_id)
+    return _cv(faculty_id, dean=True)
 
 
 # ============================================================
@@ -473,7 +481,7 @@ def dean_analytics(
     academic_year: str | None = Query(default=None, max_length=10),
 ):
     core._dean(authorization)
-    query: dict = {}
+    query: dict = {"dean_removed_at": None}
     if include_pending:
         query["verification_status"] = {"$in": ["verified", "submitted", "changes_requested"]}
     else:
@@ -557,8 +565,8 @@ def manager_faculty_summary(
     academic_year: str | None = Query(default=None, max_length=10),
     q: str | None = Query(default=None, max_length=200),
 ):
-    """How much research each faculty member has: what the Event Manager has
-    recorded, per category."""
+    """How much research each faculty member has: their accepted records, per
+    category."""
     user = _event_manager(authorization)
     return _faculty_summary(*_manager_summary_query(user, academic_year, q))
 
@@ -688,7 +696,8 @@ def check_reminders(authorization: str | None = Header(default=None)):
     due = _due(user)
     created = 0
 
-    if user.get("role") == "teacher":
+    # A teacher, or the Dean with their own research: one per record and reason.
+    if user.get("role") != "event_manager":
         for record, reminders in due:
             for reminder in reminders:
                 key = {"data.research_id": str(record["_id"]), "data.reason": reminder.key}

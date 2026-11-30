@@ -272,22 +272,33 @@ class ResearchFixture:
             files={"file": (name, data, content_type)}, data={"tag": tag},
         )
 
-    def submitted(self, who="teacher"):
-        """A record waiting in the Dean's queue: a teacher's own submission.
-        (What the Event Manager submits is recorded without the Dean.)"""
-        record = self.create(who)
+    def submitted(self, who="teacher", **overrides):
+        """A record waiting in the Dean's queue, submitted by `who`."""
+        record = self.create(who, **overrides)
         self.attach(record["id"], who)
         return self.call("POST", f"/research/records/{record['id']}/submit", who)["record"]
 
     def accepted(self, who="manager", **overrides):
-        """An accepted record: recorded by the Event Manager, or a teacher's
-        verified by the Dean."""
-        record = self.create(who, **overrides)
-        self.attach(record["id"], who)
-        done = self.call("POST", f"/research/records/{record['id']}/submit", who)["record"]
-        if done["verification_status"] != "verified":
-            done = self.call("PATCH", f"/dean/research/records/{record['id']}/verify", "dean")["record"]
-        return done
+        """An accepted record: submitted by `who` and verified by the Dean."""
+        record = self.submitted(who, **overrides)
+        return self.call("PATCH", f"/dean/research/records/{record['id']}/verify", "dean")["record"]
+
+    def legacy_recorded(self, **overrides):
+        """A record the Event Manager recorded before every submission needed
+        the Dean, as such records are stored: verified by the Event Manager."""
+        record = self.create("manager", **overrides)
+        self.attach(record["id"])
+        doc = next(d for d in self.records.docs if str(d["_id"]) == record["id"])
+        now = datetime.now(timezone.utc)
+        doc.update({
+            "verification_status": "verified", "submitted_at": now, "verified_at": now,
+            "verified_by": {"id": str(MANAGER_ID), "name": "Vishal Tomar", "role": "event_manager"},
+            "verified_snapshot": {"title": doc["title"], "outcome_status": doc["outcome_status"]},
+        })
+        doc["history"].append({"action": "recorded", "status": "verified", "from_status": "draft",
+                               "actor_id": str(MANAGER_ID), "actor_name": "Vishal Tomar",
+                               "actor_role": "event_manager"})
+        return self.call("GET", f"/research/records/{record['id']}", "manager")["record"]
 
     def notes_for(self, person_id, kind=None):
         return [
@@ -348,9 +359,9 @@ class ResearchTest(ResearchFixture, unittest.TestCase):
                 )["record"]
                 self.assertEqual(record["category"], category)
                 self.assertEqual(record["verification_status"], "draft")
-                recorded = self.call("POST", f"/research/records/{record['id']}/submit", "manager")["record"]
-                self.assertEqual(recorded["verification_status"], "verified")
-                self.assertTrue(recorded["recorded_by_manager"])
+                sent = self.call("POST", f"/research/records/{record['id']}/submit", "manager")["record"]
+                self.assertEqual(sent["verification_status"], "submitted")
+                self.assertFalse(sent["recorded_by_manager"])
 
     def test_existing_project_record_remains_readable_but_is_read_only(self):
         record = self.create()
@@ -460,8 +471,8 @@ class ResearchTest(ResearchFixture, unittest.TestCase):
         self.assertFalse(self.call("GET", "/research/categories", "teacher")["limits"]["evidence_required"])
         done = self.call("POST", f"/research/records/{record['id']}/submit", "teacher")["record"]
         self.assertEqual(done["verification_status"], "submitted")
-        recorded = self.call("POST", f"/research/records/{self.create()['id']}/submit", "manager")["record"]
-        self.assertTrue(recorded["recorded_by_manager"])
+        sent = self.call("POST", f"/research/records/{self.create()['id']}/submit", "manager")["record"]
+        self.assertEqual(sent["verification_status"], "submitted")
 
     def test_the_last_evidence_file_can_be_removed_even_with_the_old_policy_on(self):
         # Research takes no uploads now, so the Super Admin's evidence policy
@@ -471,24 +482,24 @@ class ResearchTest(ResearchFixture, unittest.TestCase):
         with patch("app.routers.research.get_upload_limits", lambda: {**LIMITS, "research_evidence_required": True}):
             self.call("DELETE", f"/research/records/{record['id']}/evidence/{evidence_id}", "teacher")
 
-    def test_manager_can_record_without_evidence_even_when_teacher_policy_requires_it(self):
+    def test_manager_can_submit_without_evidence_even_when_teacher_policy_requires_it(self):
         with patch(
             "app.routers.research.get_upload_limits",
             lambda: {**LIMITS, "research_evidence_required": True},
         ):
             record = self.create("manager")
             done = self.call("POST", f"/research/records/{record['id']}/submit", "manager")["record"]
-            self.assertTrue(done["recorded_by_manager"])
+            self.assertEqual(done["verification_status"], "submitted")
             self.assertEqual(done["evidence"], [])
 
             queued = self.create("manager")
             bulk = self.call(
                 "POST",
-                "/research/records/bulk-record",
+                "/research/records/bulk-submit",
                 "manager",
                 json={"ids": [queued["id"]]},
             )
-            self.assertEqual(bulk["recorded"], [queued["id"]])
+            self.assertEqual(bulk["submitted"], [queued["id"]])
             self.assertEqual(bulk["skipped"], [])
 
     def test_submission_needs_complete_details_but_no_evidence(self):
@@ -591,7 +602,8 @@ class ResearchTest(ResearchFixture, unittest.TestCase):
 
     def test_drafts_are_invisible_to_the_dean(self):
         draft = self.create()
-        self.call("GET", f"/research/records/{draft['id']}", "dean", 403)  # not an author route
+        # As an author the Director sees only their own research.
+        self.call("GET", f"/research/records/{draft['id']}", "dean", 404)
         self.call("GET", f"/dean/research/records/{draft['id']}", "dean", 404)
         self.assertEqual(self.call("GET", "/dean/research/records", "dean")["total"], 0)
 
@@ -613,66 +625,52 @@ class ResearchTest(ResearchFixture, unittest.TestCase):
         self.assertEqual(len(self.notes_for(TEACHER_ID, "research_verified")), 1)
         self.call("PATCH", f"/dean/research/records/{record['id']}/verify", "dean", 409)
 
-    # ---------------------------- what the Event Manager handles is never the Dean's
+    # ------------------------- what the Event Manager handles also waits for the Dean
 
     def stored(self, record_id):
         return next(d for d in self.records.docs if str(d["_id"]) == record_id)
 
-    def assert_not_the_deans(self, record_id):
+    def assert_with_the_dean(self, record_id):
+        """Waiting in the Dean's queue, with Verify / Request changes / Reject."""
         seen = self.call("GET", f"/dean/research/records/{record_id}", "dean")["record"]
-        self.assertFalse(seen["permissions"]["can_verify"] or seen["permissions"]["can_unverify"])
-        for verb in ("verify", "request-changes", "reject", "unverify"):
-            self.call("PATCH", f"/dean/research/records/{record_id}/{verb}", "dean", 409,
-                      json={"remarks": "Please attach the grant certificate."})
+        self.assertEqual(seen["verification_status"], "submitted")
+        self.assertTrue(seen["permissions"]["can_verify"])
         queue = self.call("GET", "/dean/research/records?status=submitted", "dean")
-        self.assertNotIn(record_id, [r["id"] for r in queue["records"]])
+        self.assertIn(record_id, [r["id"] for r in queue["records"]])
 
-    def test_a_record_the_event_manager_entered_is_recorded_when_the_teacher_submits_it(self):
-        """It went to the Dean's queue, with Verify / Request changes / Reject."""
+    def test_a_record_the_event_manager_entered_goes_to_the_dean_when_the_teacher_submits_it(self):
         record = self.create()
         self.attach(record["id"])
         done = self.call("POST", f"/research/records/{record['id']}/submit", "teacher")
-        self.assertEqual(done["message"], "Recorded in the research portfolio")
-        self.assertEqual(done["record"]["verification_status"], "verified")
-        self.assertTrue(done["record"]["recorded_by_manager"])
-        self.assertEqual(done["record"]["verified_by"]["id"], str(MANAGER_ID))
-        self.assertEqual(self.notes_for(DEAN_ID, "research_submitted"), [])
-        self.assert_not_the_deans(record["id"])
+        self.assertEqual(done["message"], "Sent to the Director for verification")
+        self.assertEqual(done["record"]["verification_status"], "submitted")
+        self.assertFalse(done["record"]["recorded_by_manager"])
+        self.assertEqual(len(self.notes_for(DEAN_ID, "research_submitted")), 1)
+        self.assert_with_the_dean(record["id"])
 
-    def test_a_teachers_submission_leaves_the_queue_once_the_event_manager_works_on_it(self):
+    def test_a_teachers_submission_stays_with_the_dean_when_the_event_manager_works_on_it(self):
         edited = self.submitted()
         moved = self.call("PATCH", f"/research/records/{edited['id']}", "manager",
                           json={"title": "Herbal wound dressing, corrected title"})["record"]
-        self.assertEqual(moved["verification_status"], "verified")
-        self.assertTrue(moved["recorded_by_manager"])
-        self.assert_not_the_deans(edited["id"])
+        self.assertEqual(moved["verification_status"], "submitted")
+        self.assert_with_the_dean(edited["id"])
 
         evidenced = self.submitted()
         added = self.attach(evidenced["id"], "manager", tag="Grant certificate", name="grant.pdf")["record"]
-        self.assertEqual(added["verification_status"], "verified")
-        self.assert_not_the_deans(evidenced["id"])
+        self.assertEqual(added["verification_status"], "submitted")
+        self.assert_with_the_dean(evidenced["id"])
 
-    def test_the_dean_cannot_withdraw_a_verification_the_event_manager_has_worked_on(self):
+    def test_the_event_managers_change_to_a_verified_record_goes_back_to_the_dean(self):
         record = self.submitted()
         self.call("PATCH", f"/dean/research/records/{record['id']}/verify", "dean")
         before = self.call("GET", f"/dean/research/records/{record['id']}", "dean")["record"]
-        self.assertTrue(before["permissions"]["can_unverify"])  # the Dean's own verification, untouched
-        self.attach(record["id"], "manager", tag="Grant certificate", name="grant.pdf")
-        self.assert_not_the_deans(record["id"])
-
-    def test_startup_records_teacher_submissions_the_event_manager_worked_on(self):
-        from app.routers.research import record_waiting_manager_submissions
-
-        mine = self.submitted()
-        handled = self.submitted()
-        # As left by older code: waiting with the Dean after an Event Manager edit.
-        self.stored(handled["id"])["history"].append(
-            {"action": "updated", "status": "submitted", "actor_id": str(MANAGER_ID),
-             "actor_name": "Vishal Tomar", "actor_role": "event_manager"})
-        found = record_waiting_manager_submissions()
-        self.assertEqual([str(r["_id"]) for r in found], [handled["id"]])
-        self.assertEqual(self.stored(handled["id"])["verification_status"], "verified")
-        self.assertEqual(self.stored(mine["id"])["verification_status"], "submitted")
+        self.assertTrue(before["permissions"]["can_unverify"])
+        asked = len(self.notes_for(DEAN_ID, "research_submitted"))
+        back = self.attach(record["id"], "manager", tag="Grant certificate", name="grant.pdf")["record"]
+        self.assertEqual(back["verification_status"], "submitted")
+        self.assertEqual(back["history"][-1]["action"], "reverification")
+        self.assertEqual(len(self.notes_for(DEAN_ID, "research_submitted")), asked + 1)
+        self.assert_with_the_dean(record["id"])
 
     def test_a_dean_never_decides_on_their_own_record(self):
         dean_as_faculty = _user(PEOPLE[3])
@@ -711,49 +709,97 @@ class ResearchTest(ResearchFixture, unittest.TestCase):
         self.assertEqual(moved["verified_snapshot"]["outcome_status"], "filed")
         self.assertEqual(len(self.notes_for(DEAN_ID)), before + 1)
 
-    def test_the_event_managers_submission_is_recorded_without_the_dean(self):
+    def test_the_event_managers_submission_waits_for_the_dean(self):
         record = self.create()
         self.attach(record["id"])
         done = self.call("POST", f"/research/records/{record['id']}/submit", "manager")
-        self.assertEqual(done["message"], "Recorded in the research portfolio")
-        recorded = done["record"]
-        self.assertEqual(recorded["verification_status"], "verified")
-        self.assertTrue(recorded["recorded_by_manager"])
-        self.assertEqual(recorded["verified_by"]["role"], "event_manager")
-        self.assertEqual(recorded["history"][-1]["action"], "recorded")
-        # Not in the Dean's queue, and no Dean is asked to look.
-        self.assertEqual(self.call("GET", "/dean/research/records", "dean")["total"], 0)
-        self.assertEqual(self.notes_for(DEAN_ID, "research_submitted"), [])
-        # The teacher is told it is in their portfolio.
+        self.assertEqual(done["message"], "Sent to the Director for verification")
+        sent = done["record"]
+        self.assertEqual(sent["verification_status"], "submitted")
+        self.assertFalse(sent["recorded_by_manager"])
+        self.assertEqual(sent["history"][-1]["action"], "submitted")
+        # In the Dean's queue, and every Dean is asked to look.
+        self.assertEqual(len(self.notes_for(DEAN_ID, "research_submitted")), 1)
+        self.assert_with_the_dean(record["id"])
+        # Not accepted yet: not in the Dean's Event Manager list or figures.
+        self.assertEqual(self.call("GET", "/dean/research/records?status=event_manager", "dean")["total"], 0)
+        self.assertEqual(self.call("GET", "/dean/research/overview", "dean")["total"], 0)
+        self.assertEqual(self.notes_for(TEACHER_ID, "research_verified"), [])
+
+        verified = self.call("PATCH", f"/dean/research/records/{record['id']}/verify", "dean")["record"]
+        self.assertEqual(verified["verification_status"], "verified")
+        self.assertFalse(verified["recorded_by_manager"])
+        self.assertTrue(verified["permissions"]["can_unverify"])
+        # The teacher and the Event Manager who entered it are both told.
         self.assertEqual(len(self.notes_for(TEACHER_ID, "research_verified")), 1)
-        # The Dean can read it, but has no decision to make on it.
-        seen = self.call("GET", f"/dean/research/records/{record['id']}", "dean")["record"]
-        self.assertFalse(seen["permissions"]["can_verify"] or seen["permissions"]["can_unverify"])
-        self.call("PATCH", f"/dean/research/records/{record['id']}/unverify", "dean", 409,
-                  json={"remarks": "Not mine to withdraw."})
+        self.assertEqual(len(self.notes_for(MANAGER_ID, "research_verified")), 1)
+        # Accepted now: in the Dean's Event Manager list, not the teachers' one.
+        listed = self.call("GET", "/dean/research/records?status=event_manager", "dean")
+        self.assertEqual([r["id"] for r in listed["records"]], [record["id"]])
+        self.assertEqual((listed["counts"]["event_manager"], listed["counts"]["verified"]), (1, 0))
+        self.assertEqual(self.call("GET", "/dean/research/overview", "dean")["total"], 1)
 
-    def test_the_event_managers_changes_keep_a_recording_accepted(self):
-        record = self.accepted()
-        details = {**PATENT["details"], "publication_date": "2026-09-01", "journal_number": "36/2026"}
-        moved = self.call("PATCH", f"/research/records/{record['id']}", "manager",
-                          json={"outcome_status": "published", "details": details})["record"]
-        self.assertEqual(moved["verification_status"], "verified")
-        self.assertEqual(moved["verified_snapshot"]["outcome_status"], "published")
-        more = self.attach(record["id"], tag="Publication extract")["record"]
-        self.assertEqual(more["verification_status"], "verified")
-        self.assertEqual(len(more["verified_snapshot"]["evidence"]), 2)
-        self.assertEqual(self.notes_for(DEAN_ID, "research_submitted"), [])
+    def test_the_dean_sends_back_or_rejects_the_event_managers_submission(self):
+        back = self.submitted("manager")
+        sent = self.call("PATCH", f"/dean/research/records/{back['id']}/request-changes", "dean",
+                         json={"remarks": "Add the application number."})["record"]
+        self.assertEqual(sent["verification_status"], "changes_requested")
+        self.assertEqual(len(self.notes_for(MANAGER_ID, "research_changes")), 1)
+        again = self.call("POST", f"/research/records/{back['id']}/submit", "manager")["record"]
+        self.assertEqual((again["verification_status"], again["history"][-1]["action"]), ("submitted", "resubmitted"))
 
-    def test_a_teachers_change_to_a_recording_stays_recorded(self):
-        """The Event Manager's research never goes to the Dean -- not even
-        when the teacher it belongs to edits it."""
+        refused = self.submitted("manager", title="A duplicate patent")
+        self.call("PATCH", f"/dean/research/records/{refused['id']}/reject", "dean",
+                  json={"remarks": "Duplicate of an earlier record."})
+        rejected = self.call("GET", "/dean/research/records?status=rejected", "dean")["records"]
+        self.assertEqual([r["id"] for r in rejected], [refused["id"]])
+
+    def test_the_event_manager_bulk_submits_to_the_dean(self):
+        ready = self.create(title="Ready patent")
+        bare = self.create(title="Bare patent", record_date=None)
+        waiting = self.submitted("manager", title="Waiting patent")
+        body = self.call("POST", "/research/records/bulk-submit", "manager",
+                         json={"ids": [ready["id"], bare["id"], waiting["id"], "nonsense"]})
+        self.assertEqual(body["submitted"], [ready["id"]])
+        reasons = {s["id"]: s["reason"] for s in body["skipped"]}
+        self.assertIn("Filing date", reasons[bare["id"]])
+        self.assertEqual(reasons[waiting["id"]], "Already waiting for the Director.")
+        self.assertEqual(reasons["nonsense"], "Not found.")
+        self.assert_with_the_dean(ready["id"])
+        # The older path still works, for a page opened before the change.
+        old = self.create(title="Older page patent")
+        alias = self.call("POST", "/research/records/bulk-record", "manager", json={"ids": [old["id"]]})
+        self.assertEqual(alias["recorded"], [old["id"]])
+        self.assert_with_the_dean(old["id"])
+        self.call("POST", "/research/records/bulk-submit", "teacher", 403, json={"ids": [old["id"]]})
+
+    def test_a_teachers_change_to_an_event_manager_record_goes_back_to_the_dean(self):
         record = self.accepted()
         moved = self.call("PATCH", f"/research/records/{record['id']}", "teacher",
                           json={"title": "Herbal wound dressing, revised claims"})["record"]
-        self.assertEqual(moved["verification_status"], "verified")
-        self.assertEqual(moved["verified_snapshot"]["title"], "Herbal wound dressing, revised claims")
-        self.assertEqual(self.notes_for(DEAN_ID, "research_submitted"), [])
-        self.assert_not_the_deans(record["id"])
+        self.assertEqual(moved["verification_status"], "submitted")
+        self.assertEqual(moved["history"][-1]["action"], "reverification")
+        # What the Dean verified is kept, so the Dean sees what changed.
+        self.assertEqual(moved["verified_snapshot"]["title"], "Herbal wound dressing")
+        self.assert_with_the_dean(record["id"])
+
+    def test_research_recorded_before_the_change_stays_accepted(self):
+        legacy = self.legacy_recorded()
+        self.assertTrue(legacy["recorded_by_manager"])
+        self.assertEqual(legacy["verification_status"], "verified")
+        # Still the Event Manager's accepted research, with nothing to withdraw.
+        listed = self.call("GET", "/dean/research/records?status=event_manager", "dean")["records"]
+        self.assertEqual([r["id"] for r in listed], [legacy["id"]])
+        seen = self.call("GET", f"/dean/research/records/{legacy['id']}", "dean")["record"]
+        self.assertFalse(seen["permissions"]["can_verify"] or seen["permissions"]["can_unverify"])
+        self.call("PATCH", f"/dean/research/records/{legacy['id']}/unverify", "dean", 409,
+                  json={"remarks": "Not mine to withdraw."})
+        # A change now sends it to the Dean, like any accepted record.
+        moved = self.call("PATCH", f"/research/records/{legacy['id']}", "manager",
+                          json={"title": "Herbal wound dressing, corrected"})["record"]
+        self.assertEqual(moved["verification_status"], "submitted")
+        self.assert_with_the_dean(legacy["id"])
+        self.assertEqual(self.call("GET", "/dean/research/records?status=event_manager", "dean")["total"], 0)
 
     def test_a_teachers_change_to_their_own_verified_record_goes_back_to_the_dean(self):
         record = self.accepted(who="teacher")
@@ -764,28 +810,15 @@ class ResearchTest(ResearchFixture, unittest.TestCase):
         self.assertEqual(moved["history"][-1]["action"], "reverification")
         self.assertEqual(len(self.notes_for(DEAN_ID, "research_submitted")), asked + 1)
 
-    def test_the_migration_records_only_the_event_managers_waiting_submissions(self):
-        from scripts import record_event_manager_research as migration
-
-        teachers = self.submitted("teacher")
-        # As stored before the change: the Event Manager's submission queued.
-        managers = self.create()
-        self.attach(managers["id"])
-        doc = next(d for d in self.records.docs if str(d["_id"]) == managers["id"])
-        doc["verification_status"] = "submitted"
-        doc["history"].append({"action": "submitted", "actor_role": "event_manager", "actor_id": "m", "actor_name": "Vishal Tomar"})
-
-        # Before it is settled, the Dean has no decision to make on it.
-        seen = self.call("GET", f"/dean/research/records/{managers['id']}", "dean")["record"]
-        self.assertFalse(seen["permissions"]["can_verify"])
-        self.call("PATCH", f"/dean/research/records/{managers['id']}/verify", "dean", 409)
-
-        with patch("sys.argv", ["x", "--apply"]):
-            migration.main()
-        states = {str(d["_id"]): d["verification_status"] for d in self.records.docs}
-        self.assertEqual(states[managers["id"]], "verified")
-        self.assertEqual(states[teachers["id"]], "submitted")
-        self.assertEqual(doc["verified_by"]["role"], "event_manager")
+    def test_the_deans_lists_hold_together_under_a_search(self):
+        """A search's own $or must not replace the Event Manager list's clause."""
+        mine = self.accepted(title="Herbal wound dressing")
+        self.accepted(who="teacher", title="Herbal gel, teacher's own")
+        found = self.call("GET", "/dean/research/records?status=event_manager&q=herbal", "dean")
+        self.assertEqual([r["id"] for r in found["records"]], [mine["id"]])
+        self.assertEqual((found["counts"]["event_manager"], found["counts"]["verified"]), (1, 1))
+        by_teacher = self.call("GET", f"/dean/research/records?status=event_manager&q=meera&faculty_id={TEACHER_ID}", "dean")
+        self.assertEqual([r["id"] for r in by_teacher["records"]], [mine["id"]])
 
     def test_a_stale_edit_is_refused(self):
         record = self.create()
@@ -824,15 +857,15 @@ class ResearchTest(ResearchFixture, unittest.TestCase):
 
     def test_the_event_manager_deletes_several_records_at_once(self):
         draft = self.create(title="Draft patent to delete")
-        recorded = self.accepted(title="Recorded patent to delete")
-        waiting = self.submitted()                       # a teacher's, with the Dean
-        verified = self.accepted(who="teacher", title="Dean-verified patent")
+        recorded = self.legacy_recorded(title="Recorded patent to delete")
+        waiting = self.submitted("manager")              # the Event Manager's, with the Dean
+        verified = self.accepted(title="Dean-verified patent")
         body = self.call("POST", "/research/records/bulk-delete", "manager", json={
             "ids": [draft["id"], recorded["id"], waiting["id"], verified["id"], str(ObjectId()), "nonsense"]})
         self.assertEqual({d["id"] for d in body["deleted"]}, {draft["id"], recorded["id"]})
         reasons = {s["id"]: s["reason"] for s in body["skipped"]}
-        self.assertIn("waiting for the Dean", reasons[waiting["id"]])
-        self.assertIn("verified by the Dean", reasons[verified["id"]])
+        self.assertIn("waiting for the Director", reasons[waiting["id"]])
+        self.assertIn("verified by the Director", reasons[verified["id"]])
         self.assertEqual(reasons["nonsense"], "Not found.")
         # Both manager-owned records, including the submitted record, are
         # physically gone; unrelated teacher records remain untouched.
@@ -844,8 +877,9 @@ class ResearchTest(ResearchFixture, unittest.TestCase):
 
     def test_select_all_finds_only_what_the_event_manager_may_delete(self):
         draft = self.create(title="A draft patent for select all")
-        recorded = self.accepted(title="A recorded patent for select all")
-        self.submitted()  # the Dean's: not offered
+        recorded = self.legacy_recorded(title="A recorded patent for select all")
+        self.submitted("manager")  # the Dean's: not offered
+        self.accepted(title="A verified patent for select all")  # the Dean's: not offered
         found = self.call("GET", "/research/records/deletable-ids", "manager")
         self.assertEqual({r["id"] for r in found["records"]}, {draft["id"], recorded["id"]})
         drafts = self.call("GET", "/research/records/deletable-ids?status=draft", "manager")
@@ -859,8 +893,8 @@ class ResearchTest(ResearchFixture, unittest.TestCase):
         self.call("GET", "/research/records/deletable-ids", "teacher", 403)
         self.call("POST", "/research/records/bulk-delete", "dean", 403, json={"ids": [record["id"]]})
 
-    def test_the_event_manager_can_delete_what_they_recorded(self):
-        recorded = self.accepted()
+    def test_the_event_manager_can_delete_what_they_recorded_before_the_change(self):
+        recorded = self.legacy_recorded()
         self.assertTrue(self.call("GET", f"/research/records/{recorded['id']}", "manager")["record"]["permissions"]["can_delete"])
         # The teacher cannot: it is an accepted record.
         self.assertFalse(self.call("GET", f"/research/records/{recorded['id']}", "teacher")["record"]["permissions"]["can_delete"])
@@ -900,8 +934,12 @@ class ResearchTest(ResearchFixture, unittest.TestCase):
                 )
                 self.attach(record["id"], tag=evidence_tag)
                 submitted = self.call("POST", f"/research/records/{record['id']}/submit", "manager")["record"]
-                self.assertEqual(submitted["verification_status"], "verified")
-                self.call("GET", f"/dean/research/records/{record['id']}", "dean")
+                self.assertEqual(submitted["verification_status"], "submitted")
+                # With the Dean, it is not the Event Manager's to delete...
+                self.call("DELETE", f"/research/records/{record['id']}", "manager", 409)
+                # ...until the Dean sends it back.
+                self.call("PATCH", f"/dean/research/records/{record['id']}/request-changes", "dean",
+                          json={"remarks": "Not needed after all."})
 
                 self.call("DELETE", f"/research/records/{record['id']}", "manager")
 
@@ -927,8 +965,9 @@ class ResearchTest(ResearchFixture, unittest.TestCase):
 
     def test_the_deans_overview_and_date_filter_cover_the_event_managers_submissions(self):
         older = self.accepted(title="Patent filed in January", record_date="2026-01-15")
-        newer = self.accepted(title="Patent filed in March", record_date="2026-03-20")
+        newer = self.legacy_recorded(title="Patent filed in March", record_date="2026-03-20")
         self.submitted()                      # a teacher's own: not in the Dean's view
+        self.submitted("manager", title="A waiting patent")  # not verified yet
         self.create(title="A draft patent")   # a draft: never shown to the Dean
         overview = self.call("GET", "/dean/research/overview", "dean")
         self.assertEqual((overview["total"], overview["faculty_count"]), (2, 1))
@@ -952,28 +991,32 @@ class ResearchTest(ResearchFixture, unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
 
-    def test_the_dean_sees_event_manager_submissions_without_verification_statuses(self):
-        recorded = self.accepted()                 # the Event Manager's submission
+    def test_the_deans_lists_split_the_event_managers_research_from_teachers(self):
+        recorded = self.legacy_recorded(title="Recorded before the change")
+        em_verified = self.accepted(title="Entered by the Event Manager")  # verified by the Dean
+        em_waiting = self.submitted("manager", title="Waiting Event Manager patent")
         verified = self.accepted(who="teacher")    # a teacher's, verified by the Dean
         waiting = self.submitted()
         mine = self.call("GET", "/dean/research/records?status=event_manager", "dean")
-        self.assertEqual([r["id"] for r in mine["records"]], [recorded["id"]])
+        self.assertEqual({r["id"] for r in mine["records"]}, {recorded["id"], em_verified["id"]})
         counts = mine["counts"]
-        self.assertEqual((counts["event_manager"], counts["verified"], counts["submitted"], counts["all"]), (1, 1, 1, 3))
+        self.assertEqual((counts["event_manager"], counts["verified"], counts["submitted"], counts["all"]), (2, 1, 2, 5))
         in_verified = self.call("GET", "/dean/research/records?status=verified", "dean")["records"]
         self.assertEqual([r["id"] for r in in_verified], [verified["id"]])
+        queue = self.call("GET", "/dean/research/records?status=submitted", "dean")["records"]
+        self.assertEqual({r["id"] for r in queue}, {em_waiting["id"], waiting["id"]})
         everything = self.call("GET", "/dean/research/records?status=all", "dean")["records"]
-        self.assertEqual({r["id"] for r in everything}, {recorded["id"], verified["id"], waiting["id"]})
+        self.assertEqual(len(everything), 5)
         summary = self.call("GET", "/dean/research/summary", "dean")["counts"]
-        self.assertEqual((summary["verified"], summary["event_manager"]), (1, 1))
+        self.assertEqual((summary["verified"], summary["event_manager"]), (1, 2))
         # The Event Manager's delete removes it from the shared portfolio.
         self.call("DELETE", f"/research/records/{recorded['id']}", "manager")
         again = self.call("GET", "/dean/research/records?status=event_manager", "dean")
-        self.assertEqual(again["records"], [])
-        self.assertEqual((again["counts"]["event_manager"], again["counts"]["all"]), (0, 2))
+        self.assertEqual([r["id"] for r in again["records"]], [em_verified["id"]])
+        self.assertEqual((again["counts"]["event_manager"], again["counts"]["all"]), (1, 4))
         self.call("GET", f"/dean/research/records/{recorded['id']}", "dean", 404)
-        # The Dean has no delete.
-        self.call("DELETE", f"/research/records/{recorded['id']}", "dean", 403)
+        # Not through the authors' route: there the Director has only their own.
+        self.call("DELETE", f"/research/records/{em_verified['id']}", "dean", 404)
 
     def test_what_is_the_deans_cannot_be_deleted_by_the_event_manager(self):
         waiting = self.submitted("teacher")
@@ -999,30 +1042,73 @@ class ResearchTest(ResearchFixture, unittest.TestCase):
         self.assertEqual(body["verified"], [first["id"]])
         self.assertEqual(body["failed"][0]["id"], second["id"])
 
-    def test_dean_can_delete_one_visible_research_record_and_its_evidence(self):
+    def test_the_deans_delete_only_leaves_the_deans_view(self):
         record = self.accepted("manager")
+        seen = self.call("GET", f"/dean/research/records/{record['id']}", "dean")["record"]
+        self.assertTrue(seen["permissions"]["can_remove"])
 
         body = self.call("DELETE", f"/dean/research/records/{record['id']}", "dean")
 
-        self.assertEqual(body["message"], "Research record deleted")
-        self.assertEqual(len(self.deleted), 1)
+        self.assertEqual(body["message"], "Research record removed from your list")
+        # Gone for the Dean: the record, every list, count, figure and export.
         self.call("GET", f"/dean/research/records/{record['id']}", "dean", 404)
+        listed = self.call("GET", "/dean/research/records?status=all", "dean")
+        self.assertEqual((listed["total"], listed["counts"]["all"]), (0, 0))
+        self.assertEqual(self.call("GET", "/dean/research/overview", "dean")["total"], 0)
+        self.assertEqual(self.call("GET", "/dean/research/summary", "dean")["by_category"], {})
+        self.call("DELETE", f"/dean/research/records/{record['id']}", "dean", 404)
+        # Kept, unchanged, for the Event Manager and the teacher: nothing deleted, nobody told.
+        self.assertEqual(self.deleted, [])
+        for who in ("manager", "teacher"):
+            kept = self.call("GET", f"/research/records/{record['id']}", who)["record"]
+            self.assertEqual(kept["verification_status"], "verified")
+            # Not even the response says the Director removed it.
+            self.assertNotIn("dean_removed_at", kept)
+            self.assertNotIn("dean_removed_by", kept)
+        self.assertIn(record["id"], [r["id"] for r in self.call("GET", "/research/records", "manager")["records"]])
+        self.assertEqual(self.notes_for(TEACHER_ID, "research_removed"), [])
 
-    def test_dean_bulk_delete_reports_deleted_and_inaccessible_records(self):
-        accepted = self.accepted("manager", title="Delete this accepted record")
+    def test_the_dean_cannot_delete_a_record_waiting_for_them(self):
+        waiting = self.submitted("manager")
+        seen = self.call("GET", f"/dean/research/records/{waiting['id']}", "dean")["record"]
+        self.assertFalse(seen["permissions"]["can_remove"])
+        detail = self.call("DELETE", f"/dean/research/records/{waiting['id']}", "dean", 409)["detail"]
+        self.assertIn("waiting for your verification", detail)
+        self.assert_with_the_dean(waiting["id"])
+
+    def test_a_record_the_dean_removed_comes_back_when_submitted_again(self):
+        verified = self.accepted("manager", title="Verified, then changed")
+        refused = self.submitted("teacher", title="Rejected, then resubmitted")
+        self.call("PATCH", f"/dean/research/records/{refused['id']}/reject", "dean", json={"remarks": "Wrong date."})
+        for record in (verified, refused):
+            self.call("DELETE", f"/dean/research/records/{record['id']}", "dean")
+            self.call("GET", f"/dean/research/records/{record['id']}", "dean", 404)
+
+        self.call("PATCH", f"/research/records/{verified['id']}", "manager", json={"title": "Verified, then corrected"})
+        self.call("POST", f"/research/records/{refused['id']}/submit", "teacher")
+        for record in (verified, refused):
+            self.assert_with_the_dean(record["id"])
+
+    def test_dean_bulk_delete_reports_removed_and_skipped_records(self):
+        accepted = self.accepted("manager", title="Remove this accepted record")
+        waiting = self.submitted("manager", title="Still waiting for the Dean")
         draft = self.create("manager", title="Keep this draft private")
 
         body = self.call(
             "POST",
             "/dean/research/bulk-delete",
             "dean",
-            json={"ids": [accepted["id"], draft["id"]]},
+            json={"ids": [accepted["id"], waiting["id"], draft["id"]]},
         )
 
         self.assertEqual([item["id"] for item in body["deleted"]], [accepted["id"]])
-        self.assertEqual([item["id"] for item in body["skipped"]], [draft["id"]])
-        self.assertEqual(len(self.deleted), 1)
+        reasons = {item["id"]: item["reason"] for item in body["skipped"]}
+        self.assertEqual(set(reasons), {waiting["id"], draft["id"]})
+        self.assertIn("waiting for your verification", reasons[waiting["id"]])
+        self.assertIn("removed from your list", body["message"])
+        self.assertEqual(self.deleted, [])
         self.call("GET", f"/dean/research/records/{accepted['id']}", "dean", 404)
+        self.call("GET", f"/research/records/{accepted['id']}", "manager")
         self.call("GET", f"/research/records/{draft['id']}", "manager")
 
     def test_summary_counts_verified_by_default(self):
@@ -1035,15 +1121,121 @@ class ResearchTest(ResearchFixture, unittest.TestCase):
         with_pending = self.call("GET", "/dean/research/summary?include_pending=true", "dean")
         self.assertEqual(with_pending["by_category"], {"patent": 2})
 
+    # ------------------------------------------------ the Director's own research
+
+    def director_record(self, **overrides):
+        body = {**copy.deepcopy(PATENT), "title": "Director's herbal patent", **overrides}
+        return self.call("POST", "/research/records", "dean", 201, json=body)["record"]
+
+    def test_the_director_keeps_their_own_research_like_a_teacher(self):
+        record = self.director_record()
+        self.assertEqual((record["faculty_id"], record["created_by_role"]), (str(DEAN_ID), "dean"))
+        self.assertEqual(record["verification_status"], "draft")
+        perms = record["permissions"]
+        self.assertTrue(perms["can_edit"] and perms["can_submit"] and perms["can_delete"])
+        # Their own list holds their own research only.
+        self.create("teacher")
+        mine = self.call("GET", "/research/records", "dean")
+        self.assertEqual([r["id"] for r in mine["records"]], [record["id"]])
+        # A draft is the Director's business: not in the review lists yet.
+        self.assertEqual(self.call("GET", "/dean/research/records?status=all", "dean")["total"], 0)
+        # Nobody else may set the faculty member, or name co-authors.
+        self.call("POST", "/research/records", "dean", 403, json={**PATENT, "faculty_id": str(TEACHER_ID)})
+
+    def test_the_directors_submission_is_accepted_at_once(self):
+        record = self.director_record()
+        done = self.call("POST", f"/research/records/{record['id']}/submit", "dean")
+        self.assertEqual(done["message"], "Recorded in the research portfolio")
+        accepted = done["record"]
+        self.assertEqual(accepted["verification_status"], "verified")
+        self.assertEqual((accepted["verified_by"]["role"], accepted["history"][-1]["action"]), ("dean", "recorded"))
+        self.assertFalse(accepted["recorded_by_manager"])
+        # No Director is asked to verify it.
+        self.assertEqual(self.notes_for(DEAN_ID, "research_submitted"), [])
+        self.assertEqual(self.call("GET", "/dean/research/records?status=submitted", "dean")["total"], 0)
+
+    def test_the_directors_research_is_in_the_portfolio_figures_and_faculty_wise(self):
+        mine = self.director_record()
+        self.call("POST", f"/research/records/{mine['id']}/submit", "dean")
+        em = self.accepted(title="Entered by the Event Manager")
+        teachers = self.accepted("teacher", title="A teacher's own")
+
+        portfolio = self.call("GET", "/dean/research/records?status=event_manager", "dean")
+        self.assertEqual({r["id"] for r in portfolio["records"]}, {mine["id"], em["id"]})
+        self.assertEqual((portfolio["counts"]["event_manager"], portfolio["counts"]["verified"]), (2, 1))
+        self.assertEqual(
+            [r["id"] for r in self.call("GET", "/dean/research/records?status=verified", "dean")["records"]],
+            [teachers["id"]],
+        )
+        overview = self.call("GET", "/dean/research/overview", "dean")
+        self.assertEqual((overview["total"], overview["faculty_count"]), (2, 2))
+
+        rows = self.call("GET", "/dean/research/faculty-summary", "dean")["faculty"]
+        by_id = {row["faculty_id"]: row for row in rows}
+        self.assertEqual(by_id[str(DEAN_ID)]["name"], "Aparna Sharma")
+        self.assertEqual((by_id[str(DEAN_ID)]["total"], by_id[str(TEACHER_ID)]["total"]), (1, 1))
+        # Found by the Director's own name, too.
+        found = self.call("GET", "/dean/research/records?status=event_manager&q=aparna", "dean")["records"]
+        self.assertEqual([r["id"] for r in found], [mine["id"]])
+        # On the review page it is their own: nothing to decide.
+        seen = self.call("GET", f"/dean/research/records/{mine['id']}", "dean")["record"]
+        self.assertTrue(seen["permissions"]["own"])
+        self.assertFalse(seen["permissions"]["can_verify"] or seen["permissions"]["can_unverify"])
+
+    def test_the_directors_changes_keep_their_record_accepted(self):
+        record = self.director_record()
+        self.call("POST", f"/research/records/{record['id']}/submit", "dean")
+        details = {**PATENT["details"], "publication_date": "2026-09-01", "journal_number": "36/2026"}
+        moved = self.call("PATCH", f"/research/records/{record['id']}", "dean",
+                          json={"outcome_status": "published", "details": details})["record"]
+        self.assertEqual(moved["verification_status"], "verified")
+        self.assertEqual(moved["verified_snapshot"]["outcome_status"], "published")
+        self.assertEqual(self.notes_for(DEAN_ID, "research_submitted"), [])
+        # Theirs to delete, accepted or not.
+        self.assertTrue(moved["permissions"]["can_delete"])
+        self.call("DELETE", f"/research/records/{record['id']}", "dean")
+        self.call("GET", f"/research/records/{record['id']}", "dean", 404)
+
+    def test_the_event_manager_does_not_keep_the_directors_research(self):
+        record = self.director_record()
+        self.call("POST", f"/research/records/{record['id']}/submit", "dean")
+        listed = self.call("GET", "/research/records", "manager")["records"]
+        self.assertNotIn(record["id"], [r["id"] for r in listed])
+        self.call("GET", f"/research/records/{record['id']}", "manager", 404)
+        self.call("PATCH", f"/research/records/{record['id']}", "manager", 404, json={"title": "Changed"})
+        self.call("POST", "/research/records/bulk-delete", "manager", json={"ids": [record["id"]]})
+        self.assertIn(record["id"], [str(d["_id"]) for d in self.records.docs])
+
     def test_roles_stay_in_their_lane(self):
         self.call("GET", "/dean/research/records", "teacher", 403)
         self.call("GET", "/dean/research/records", "manager", 403)
-        self.call("GET", "/research/records", "dean", 403)
+        # The Director's author list is their own research only.
+        self.create()
+        self.assertEqual(self.call("GET", "/research/records", "dean")["total"], 0)
         self.call("DELETE", "/dean/research/records/000000000000000000000001", "manager", 403)
         self.call("POST", "/dean/research/bulk-delete", "manager", 403, json={"ids": ["000000000000000000000001"]})
-        self.call("GET", "/research/faculty", "teacher", 403)
         faculty = self.call("GET", "/research/faculty?q=meera", "manager")["faculty"]
         self.assertEqual([f["name"] for f in faculty], ["Meera Joshi"])
+        # A teacher searches the others to name on their record -- never themselves.
+        others = self.call("GET", "/research/faculty", "teacher")["faculty"]
+        self.assertEqual([f["name"] for f in others], ["Arjun Rawat"])
+
+    def test_a_teacher_names_the_other_teachers_on_their_own_record(self):
+        record = self.create("teacher", co_faculty_ids=[str(OTHER_TEACHER_ID), str(TEACHER_ID)])
+        # Each once, and never the teacher the record belongs to.
+        self.assertEqual(record["co_faculty_ids"], [str(OTHER_TEACHER_ID)])
+        self.assertEqual([p["name"] for p in record["co_faculty"]], ["Arjun Rawat"])
+        self.assertEqual(len(self.notes_for(OTHER_TEACHER_ID, "research_added")), 1)
+        # The co-author sees it, read-only.
+        seen = self.call("GET", f"/research/records/{record['id']}", "other-teacher")["record"]
+        self.assertTrue(seen["permissions"]["co_author"])
+        self.call("PATCH", f"/research/records/{record['id']}", "other-teacher", 404, json={"title": "Not theirs"})
+        # Its own teacher changes who is on it.
+        cleared = self.call("PATCH", f"/research/records/{record['id']}", "teacher", json={"co_faculty_ids": []})["record"]
+        self.assertEqual(cleared["co_faculty"], [])
+        # Adding a teacher who has no account stays the Event Manager's.
+        self.call("POST", "/research/faculty", "teacher", 403,
+                  json={"name": "New Person", "email": "new.person@srhu.edu.in", "send_invite": False})
 
 
 if __name__ == "__main__":

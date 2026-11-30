@@ -645,11 +645,15 @@ function AllEvents() {
       // The whole selection in one request.
       const data = await bulkEvents("delete", ids);
       const deleted = data?.deleted_count || 0;
+      const waiting = data?.waiting_count || 0;
       const missing = data?.not_found_count || 0;
       setBulkDelete(null);
       setSelected(new Map());
       setSuccess(
-        `${deleted} event${deleted === 1 ? "" : "s"} deleted permanently.` +
+        `${deleted} event${deleted === 1 ? "" : "s"} removed from your list.` +
+          (waiting
+            ? ` ${waiting} still waiting for your decision ${waiting === 1 ? "was" : "were"} left in place: approve or reject ${waiting === 1 ? "it" : "them"} first.`
+            : "") +
           (missing ? ` ${missing} could not be found (already removed).` : ""),
       );
       await loadEvents();
@@ -708,7 +712,9 @@ function AllEvents() {
 
       setRemoval(null);
       setSuccess(
-        deleting ? "Event deleted permanently." : "Event moved to the archive.",
+        deleting
+          ? "Event removed from your list. Its teacher or Event Manager still has it."
+          : "Event moved to the archive.",
       );
       // Refetch rather than splicing the row out: on a paged list, removing
       // one row locally would leave 24 of 25 with no way to pull the next in.
@@ -716,7 +722,7 @@ function AllEvents() {
     } catch (err) {
       handleApiError(
         err,
-        deleting ? "Failed to delete event" : "Failed to archive event",
+        deleting ? "Failed to remove event" : "Failed to archive event",
         "Remove event error",
       );
       setRemoval(null);
@@ -917,7 +923,7 @@ function AllEvents() {
           <div className="flex flex-wrap items-center gap-2.5 px-4 py-3.5 sm:px-5">
 
             <div className="mr-auto min-w-0">
-              <p className="eyebrow">Dean Panel</p>
+              <p className="eyebrow">Director Panel</p>
               <h1 className="h3 mt-0.5 truncate text-ink">All Events</h1>
             </div>
 
@@ -1290,14 +1296,15 @@ function AllEvents() {
       </Modal>
 
       {/* ==================================================================
-          BULK DELETE -- the irreversible outcome, so typed confirmation as
-          for a single delete.
+          BULK DELETE -- off the Director's view only (the teacher or Event
+          Manager keeps each event), but with no undo here, so typed
+          confirmation as for a single delete.
       ================================================================== */}
       <Modal
         open={Boolean(bulkDelete)}
         onClose={() => !bulkBusy && setBulkDelete(null)}
-        eyebrow="Permanent"
-        title={`Delete ${effectiveSelectedEvents.length} ${effectiveSelectedEvents.length === 1 ? "event" : "events"} permanently?`}
+        eyebrow="Remove from your list"
+        title={`Delete ${effectiveSelectedEvents.length} ${effectiveSelectedEvents.length === 1 ? "event" : "events"} from your list?`}
         footer={
           <>
             <button
@@ -1315,15 +1322,17 @@ function AllEvents() {
               className="btn btn-danger btn-sm"
             >
               {bulkBusy ? <span className="spin h-4 w-4" /> : <IconTrash />}
-              Delete {effectiveSelectedEvents.length} permanently
+              Delete {effectiveSelectedEvents.length}
             </button>
           </>
         }
       >
         <div className="space-y-4">
           <p className="prose-muted text-sm">
-            Each event is removed with its photos, videos, documents and report. This cannot be undone.
-            To keep an event&apos;s records, archive it instead.
+            They disappear from your events, counts, gallery and reports, and cannot be brought back from here.
+            Each teacher or Event Manager keeps their event, with its photos, videos, documents and report.
+            Events still waiting for your decision are skipped: approve or reject them first. To keep an event
+            within reach, archive it instead.
           </p>
           <ul className="max-h-40 space-y-1 overflow-auto rounded-xl border hairline bg-raised/40 p-3 text-xs text-ink">
             {effectiveSelectedEvents.slice(0, 50).map((event) => (
@@ -1383,7 +1392,7 @@ function AllEvents() {
               }
             >
               {processingId ? <span className="spin h-3.5 w-3.5" /> : null}
-              {removal?.mode === "delete" ? "Delete permanently" : "Archive"}
+              {removal?.mode === "delete" ? "Delete from my list" : "Archive"}
             </button>
           </>
         }
@@ -1397,19 +1406,25 @@ function AllEvents() {
             },
             {
               mode: "delete",
-              label: "Delete permanently",
-              hint: "Removes the event, its photos, videos, documents and report. This cannot be undone.",
+              label: "Delete from my list",
+              // Off the Director's view only; one still waiting needs a decision first.
+              disabled: getStatusBucket(removal?.event?.status) === "pending",
+              hint:
+                getStatusBucket(removal?.event?.status) === "pending"
+                  ? "Not while it waits for your decision: approve or reject it first."
+                  : "Removes it from your lists for good. Its teacher or Event Manager keeps it, with its photos, videos, documents and report.",
             },
           ].map((option) => (
             <label
               key={option.mode}
-              className={`glass flex cursor-pointer gap-3 rounded-xl p-3.5 ${
-                removal?.mode === option.mode ? "ring-1 ring-accent/40" : ""
-              }`}
+              className={`glass flex gap-3 rounded-xl p-3.5 ${
+                option.disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"
+              } ${removal?.mode === option.mode ? "ring-1 ring-accent/40" : ""}`}
             >
               <input
                 type="radio"
                 name="removalMode"
+                disabled={option.disabled}
                 checked={removal?.mode === option.mode}
                 onChange={() =>
                   setRemoval((current) => ({

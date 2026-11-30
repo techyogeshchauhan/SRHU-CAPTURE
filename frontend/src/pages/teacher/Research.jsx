@@ -5,7 +5,7 @@ import DownloadExcelButton from "../../components/common/DownloadExcelButton";
 import Pagination from "../../components/common/Pagination";
 import Modal from "../../components/teacher/Modal";
 import PageHero from "../../components/teacher/PageHero";
-import TeacherShell from "../../components/teacher/TeacherShell";
+import ResearchShell from "../../components/research/ResearchShell";
 import { usePanel } from "../../components/teacher/panel";
 import { trackOf } from "../../components/teacher/status";
 import {
@@ -27,7 +27,7 @@ import useShellProfile from "../../components/research/useShellProfile";
 import useResearchCategories from "../../hooks/useResearchCategories";
 import { isAbortError } from "../../services/api";
 import {
-  bulkRecordResearch,
+  bulkSubmitResearch,
   bulkDeleteResearch,
   deletableResearchIds,
   downloadResearchCv,
@@ -35,18 +35,21 @@ import {
   exportResearch,
   listResearch,
 } from "../../services/research";
-import { AUTHOR_TABS, MANAGER_TAB_LABELS, MANAGER_TABS } from "../../utils/research";
+import { AUTHOR_TABS } from "../../utils/research";
 
 /**
- * The research portfolio. Shared by both authoring panels:
+ * The research portfolio. Shared by the authoring panels:
  *
  * - Event Manager: every teacher's records -- the register they keep for the
  *   whole faculty. Search also finds a teacher by name.
  * - Teacher: their own records, including those an Event Manager entered.
+ * - Director ("My research"): their own records, accepted as soon as they
+ *   are submitted.
  */
 export default function Research() {
   const panel = usePanel();
   const manager = panel.role === "event_manager";
+  const director = panel.role === "dean";
   const { category: routeCategory = "" } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -84,9 +87,9 @@ export default function Research() {
   // Event Manager bulk actions share one selection across pages.
   const [selected, setSelected] = useState(() => new Map());
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [confirmRecord, setConfirmRecord] = useState(false);
+  const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [recording, setRecording] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [selectingAll, setSelectingAll] = useState(false);
   const [notice, setNotice] = useState("");
   const [deletableTotal, setDeletableTotal] = useState(null);
@@ -148,7 +151,7 @@ export default function Research() {
   const records = data?.records || [];
   const selectedCategory = categories.find((category) => category.key === query.category);
   const deletable = manager ? records.filter((record) => record.permissions?.can_delete) : [];
-  const selectedRecordable = [...selected.entries()].filter(([, item]) => item.canSubmit);
+  const selectedSubmittable = [...selected.entries()].filter(([, item]) => item.canSubmit);
   const pageSelected = deletable.length > 0 && deletable.every((record) => selected.has(record.id));
 
   const toggle = (record) =>
@@ -221,16 +224,16 @@ export default function Research() {
     }
   };
 
-  const recordSelected = async () => {
-    const ids = selectedRecordable.map(([id]) => id);
+  const submitSelected = async () => {
+    const ids = selectedSubmittable.map(([id]) => id);
     if (ids.length === 0) return;
-    setRecording(true);
+    setSubmitting(true);
     setError("");
     try {
-      const body = await bulkRecordResearch(ids);
+      const body = await bulkSubmitResearch(ids);
       const skipped = body.skipped || [];
       const remaining = new Map(selected);
-      for (const id of body.recorded || []) remaining.delete(id);
+      for (const id of body.submitted || []) remaining.delete(id);
       for (const item of skipped) {
         const old = remaining.get(item.id);
         remaining.set(item.id, { title: item.title || old?.title || item.id, canSubmit: true });
@@ -242,38 +245,42 @@ export default function Research() {
         .map((item) => `“${item.title || item.id}”: ${item.reason}`)
         .join(" ");
       setNotice(body.message + (reasons ? ` ${reasons}` + (skipped.length > 3 ? ` …and ${skipped.length - 3} more.` : "") : ""));
-      setConfirmRecord(false);
+      setConfirmSubmit(false);
       await load();
     } catch (err) {
-      setError(err?.message || "The selected records could not be recorded.");
-      setConfirmRecord(false);
+      setError(err?.message || "The selected records could not be sent to the Director.");
+      setConfirmSubmit(false);
     } finally {
-      setRecording(false);
+      setSubmitting(false);
     }
   };
   const filtered = Boolean(query.q || query.category || query.year || query.faculty || query.status !== "all");
 
   return (
-    <TeacherShell
+    <ResearchShell
       active="research"
       profile={profile}
       onLogout={logout}
       railNote={
         manager
           ? "Maintain and present the faculty's research portfolio."
-          : "Your journal and conference papers, patents, books, funded projects and achievements, verified by the Dean."
+          : director
+            ? "Your own journal and conference papers, patents, books, funded projects and achievements."
+            : "Your journal and conference papers, patents, books, funded projects and achievements, verified by the Director."
       }
     >
-      <div className={`mx-auto w-full max-w-wrap px-5 sm:px-8 ${manager ? "py-6" : "py-8"}`}>
+      <div className={`mx-auto w-full max-w-wrap px-5 sm:px-8 ${manager || director ? "py-6" : "py-8"}`}>
         <PageHero
-          compact={manager}
-          eyebrow={manager ? undefined : "Research portfolio"}
+          compact={manager || director}
+          eyebrow={manager || director ? undefined : "Research portfolio"}
           title={routeCategory ? selectedCategory?.label || "Research" : manager ? "Faculty" : "My"}
           accent={routeCategory ? "Records" : "Research"}
           subtitle={
             manager
               ? undefined
-              : "Your journal and conference papers, patents, books, funded projects and achievements. Records the Event Manager adds for you appear here too."
+              : director
+                ? "Your own research, in the same format as the faculty's. It joins the research records as soon as you submit it."
+                : "Your journal and conference papers, patents, books, funded projects and achievements. Records the Event Manager adds for you appear here too."
           }
           actions={
             <>
@@ -308,7 +315,7 @@ export default function Research() {
                   label="NAAC Excel"
                   onDownload={() => exportNaac(query.year)}
                   onError={setError}
-                  title="Recorded research in NAAC Criterion III format, for the chosen academic year"
+                  title="Verified research in NAAC Criterion III format, for the chosen academic year"
                 />
               )}
               {!manager && profile?.id && (
@@ -326,7 +333,7 @@ export default function Research() {
             </>
           }
         />
-        <ResearchNav base={`${panel.base}/research`} active="records" role={panel.role} />
+        <ResearchNav base={`${panel.base}/research`} active={director ? "mine" : "records"} role={panel.role} />
         {manager && query.faculty && (
           <FacultyFilterNotice
             name={records[0]?.faculty?.name}
@@ -341,8 +348,7 @@ export default function Research() {
             query={query}
             setFilter={setResearchFilter}
             reset={clearResearchFilters}
-            tabs={manager ? MANAGER_TABS : AUTHOR_TABS}
-            labels={manager ? MANAGER_TAB_LABELS : {}}
+            tabs={AUTHOR_TABS}
             counts={data?.counts}
             categories={categories}
             years={data?.academic_years || []}
@@ -390,8 +396,10 @@ export default function Research() {
               {filtered
                 ? "Try another search, category or year — or clear the filters."
                 : manager
-                  ? "Add a journal or conference paper, patent, book, funded project or achievement for any teacher and record it in the faculty portfolio."
-                  : "Add a journal or conference paper, patent, book, funded project or achievement and send it to the Dean for verification."}
+                  ? "Add a journal or conference paper, patent, book, funded project or achievement for any teacher and send it to the Director for verification."
+                  : director
+                    ? "Add your own journal or conference paper, patent, book, funded project or achievement. It is recorded as soon as you submit it."
+                    : "Add a journal or conference paper, patent, book, funded project or achievement and send it to the Director for verification."}
             </p>
             {!filtered && (
               <Link to={`${panel.base}/research/new`} className="btn btn-primary btn-sm mt-5">
@@ -445,14 +453,14 @@ export default function Research() {
                       <IconTrash />
                       Delete {selected.size} selected
                     </button>
-                    {selectedRecordable.length > 0 && (
+                    {selectedSubmittable.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => setConfirmRecord(true)}
+                        onClick={() => setConfirmSubmit(true)}
                         className="btn btn-primary btn-xs"
                       >
                         <IconCheckCircle />
-                        Record {selectedRecordable.length} selected
+                        Submit {selectedSubmittable.length} to the Director
                       </button>
                     )}
                   </>
@@ -467,7 +475,7 @@ export default function Research() {
                   category={byKey[record.category]}
                   to={`${panel.base}/research/${record.id}`}
                   showFaculty={manager}
-                  showStatus={!manager || record.recorded_by_manager}
+                  showStatus
                   leading={
                     manager ? (
                       <input
@@ -506,28 +514,28 @@ export default function Research() {
       </div>
 
       <Modal
-        open={confirmRecord}
-        onClose={() => !recording && setConfirmRecord(false)}
-        eyebrow="Record research"
-        title={`Record ${selectedRecordable.length} research ${selectedRecordable.length === 1 ? "record" : "records"}?`}
-        subtitle="Ready records will be added to the Dean's Event Manager list directly. No Dean verification is required. Records missing required details or evidence will be skipped."
+        open={confirmSubmit}
+        onClose={() => !submitting && setConfirmSubmit(false)}
+        eyebrow="Submit research"
+        title={`Send ${selectedSubmittable.length} research ${selectedSubmittable.length === 1 ? "record" : "records"} to the Director?`}
+        subtitle="Ready records go to the Director for verification, and count as accepted once the Director verifies them. Records missing required details will be skipped."
         footer={
           <>
-            <button type="button" onClick={() => setConfirmRecord(false)} disabled={recording} className="btn btn-ghost">
+            <button type="button" onClick={() => setConfirmSubmit(false)} disabled={submitting} className="btn btn-ghost">
               Cancel
             </button>
-            <button type="button" onClick={recordSelected} disabled={recording || selectedRecordable.length === 0} className="btn btn-primary">
-              {recording ? <span className="spin h-4 w-4" /> : <IconCheckCircle />}
-              Record {selectedRecordable.length}
+            <button type="button" onClick={submitSelected} disabled={submitting || selectedSubmittable.length === 0} className="btn btn-primary">
+              {submitting ? <span className="spin h-4 w-4" /> : <IconCheckCircle />}
+              Submit {selectedSubmittable.length}
             </button>
           </>
         }
       >
         <ul className="list-disc space-y-1 pl-5 text-sm text-ink">
-          {selectedRecordable.slice(0, 8).map(([id, item]) => (
+          {selectedSubmittable.slice(0, 8).map(([id, item]) => (
             <li key={id}>{item.title}</li>
           ))}
-          {selectedRecordable.length > 8 && <li className="list-none text-muted">…and {selectedRecordable.length - 8} more.</li>}
+          {selectedSubmittable.length > 8 && <li className="list-none text-muted">…and {selectedSubmittable.length - 8} more.</li>}
         </ul>
       </Modal>
 
@@ -536,7 +544,7 @@ export default function Research() {
         onClose={() => !deleting && setConfirmDelete(false)}
         eyebrow="Delete research"
         title={`Delete ${selected.size} research ${selected.size === 1 ? "record" : "records"}?`}
-        subtitle="Drafts are deleted for good. Records already submitted are removed from your list only: they stay on the Dean's side, with their evidence."
+        subtitle="Drafts are deleted for good. Records already submitted are removed from your list only: they stay on the Director's side, with their evidence."
         footer={
           <>
             <button type="button" onClick={() => setConfirmDelete(false)} disabled={deleting} className="btn btn-ghost">
@@ -556,6 +564,6 @@ export default function Research() {
           {selected.size > 8 && <li className="list-none text-muted">…and {selected.size - 8} more.</li>}
         </ul>
       </Modal>
-    </TeacherShell>
+    </ResearchShell>
   );
 }

@@ -19,7 +19,7 @@ export default function ResearchFilters({
   searchLabel = "Search by title",
   searchPlaceholder = "Search titles…",
   defaultStatus = "all",
-  // Per-panel names for a status -- the Event Manager's "Recorded".
+  // Per-panel names for a status -- the Dean's "Awaiting verification".
   labels = {},
   suggestionFilters,
   onSelectFaculty,

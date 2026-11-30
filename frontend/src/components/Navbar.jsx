@@ -4,7 +4,7 @@ import { signOut } from "../services/auth";
 import LogoutConfirmModal from "./common/LogoutConfirmModal";
 import srhuLogo from "../assets/logo.png";
 
-function Navbar({ title = "Dean Panel", actions = null }) {
+function Navbar({ title = "Director Panel", actions = null }) {
   const navigate = useNavigate();
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 

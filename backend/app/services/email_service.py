@@ -574,7 +574,7 @@ def send_teacher_invitation_email(
     name: str,
     token: str,
     *,
-    added_by: str = "Your Dean",
+    added_by: str = "Your Director",
     purpose: str = "where teachers submit and manage their events",
 ) -> None:
     """An invitation to a Teacher -- from the Dean by default, or from the
@@ -629,19 +629,19 @@ def send_registration_attempt_email(to_email: str, name: str) -> None:
 
 def send_dean_credentials_email(to_email: str, name: str, temporary_password: str) -> None:
     url = settings.login_url
-    subject = "Your Campus Capture Dean account"
+    subject = "Your Campus Capture Director account"
     text = (
         f"Hello {name},\n\n"
-        "A Dean account has been created for you on Campus Capture SRHU.\n\n"
+        "A Director account has been created for you on Campus Capture SRHU.\n\n"
         f"Email: {to_email}\n"
         f"Temporary password: {temporary_password}\n\n"
         f"Sign in here: {url}\n\n"
         "Please change your password after your first login.\n"
     )
     html = _layout(
-        "Your Dean account is ready",
+        "Your Director account is ready",
         _greeting(name)
-        + _p("A Dean account has been created for you on Campus Capture SRHU. "
+        + _p("A Director account has been created for you on Campus Capture SRHU. "
              "Use these details to sign in:", gap=12)
         + _credentials([
             ("Email", to_email, False),
@@ -650,7 +650,7 @@ def send_dean_credentials_email(to_email: str, name: str, temporary_password: st
         + _button(url, "Sign in")
         + _callout("Please change your password after your first login.", "warn",
                    heading="Important"),
-        preheader="Your Dean account is ready. Sign in with the temporary password inside.",
+        preheader="Your Director account is ready. Sign in with the temporary password inside.",
     )
     send_email(to_email, subject, text, html)
 
@@ -743,15 +743,15 @@ def send_event_status_email(
     reapproved: bool = False,
 ) -> None:
     labels = {
-        "approved": ("Event approved", "has been approved by the Dean."),
-        "rejected": ("Event rejected", "was rejected by the Dean."),
-        "revoked": ("Event approval revoked", "had its approval revoked by the Dean."),
+        "approved": ("Event approved", "has been approved by the Director."),
+        "rejected": ("Event rejected", "was rejected by the Director."),
+        "revoked": ("Event approval revoked", "had its approval revoked by the Director."),
         "needs_changes": ("Event needs changes", "needs changes before it can be approved."),
     }
     stage_labels = {
-        "in_progress": ("Event in progress", "has been marked in progress by the Dean."),
-        "completed": ("Event completed", "has been marked completed by the Dean."),
-        "approved": ("Event status updated", "has been moved back to approved by the Dean."),
+        "in_progress": ("Event in progress", "has been marked in progress by the Director."),
+        "completed": ("Event completed", "has been marked completed by the Director."),
+        "approved": ("Event status updated", "has been moved back to approved by the Director."),
     }
     if status == "progress":
         heading, sentence = stage_labels.get(stage or "", ("Event update", "has been updated."))
@@ -761,7 +761,7 @@ def send_event_status_email(
         # a first decision to a teacher who was told days ago it was refused.
         heading, sentence = (
             "Event re-approved",
-            "has been re-approved by the Dean after being refused.",
+            "has been re-approved by the Director after being refused.",
         )
         badge_key = "reapproved"
     else:
@@ -775,7 +775,7 @@ def send_event_status_email(
         f"/teacher/events/{event_id}" if event_id else "/teacher/my-events"
     )
 
-    remark_text = f"\nRemarks from the Dean:\n{remarks}\n" if remarks else ""
+    remark_text = f"\nRemarks from the Director:\n{remarks}\n" if remarks else ""
     text = (
         f"Hello {name},\n\n"
         f"Your event \"{event_name}\" {sentence}\n"
@@ -786,7 +786,7 @@ def send_event_status_email(
     # to arrive as one run-on paragraph.
     remark_html = (
         _callout(escape(remarks).replace("\n", "<br>"), badge_tone,
-                 heading="Remarks from the Dean")
+                 heading="Remarks from the Director")
         if remarks
         else ""
     )
@@ -804,16 +804,16 @@ def send_event_status_email(
 
 
 _RESEARCH_DECISIONS = {
-    "research_verified": ("Research record verified", "has been verified by the Dean.", ("Verified", "ok")),
+    "research_verified": ("Research record verified", "has been verified by the Director.", ("Verified", "ok")),
     "research_changes": (
         "Research record needs changes",
-        "needs a correction before the Dean can verify it.",
+        "needs a correction before the Director can verify it.",
         ("Changes requested", "warn"),
     ),
-    "research_rejected": ("Research record rejected", "was not accepted by the Dean.", ("Rejected", "err")),
+    "research_rejected": ("Research record rejected", "was not accepted by the Director.", ("Rejected", "err")),
     "research_unverified": (
         "Research record sent back",
-        "had its verification withdrawn by the Dean and needs a correction.",
+        "had its verification withdrawn by the Director and needs a correction.",
         ("Verification withdrawn", "rose"),
     ),
 }
@@ -839,7 +839,7 @@ def send_research_status_email(
     )
     url = settings.frontend_route(link_path)
 
-    remark_text = f"\nRemarks from the Dean:\n{remarks}\n" if remarks else ""
+    remark_text = f"\nRemarks from the Director:\n{remarks}\n" if remarks else ""
     text = (
         f"Hello {name},\n\n"
         f"The research record \"{title}\" {sentence}\n"
@@ -847,7 +847,7 @@ def send_research_status_email(
         f"View the record: {url}\n"
     )
     remark_html = (
-        _callout(escape(remarks).replace("\n", "<br>"), badge_tone, heading="Remarks from the Dean")
+        _callout(escape(remarks).replace("\n", "<br>"), badge_tone, heading="Remarks from the Director")
         if remarks
         else ""
     )

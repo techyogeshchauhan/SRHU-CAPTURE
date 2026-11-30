@@ -41,19 +41,6 @@ INDEX_RETRY_INITIAL_SECONDS = 5
 INDEX_RETRY_MAX_SECONDS = 300
 
 
-def _settle_manager_research() -> None:
-    """Record Event Manager research submissions still waiting for the Dean
-    (made before they were recorded directly). Never blocks startup."""
-    from app.routers.research import record_waiting_manager_submissions
-
-    try:
-        settled = record_waiting_manager_submissions()
-        if settled:
-            logger.info("research_manager_submissions_recorded count=%d", len(settled))
-    except Exception as error:  # pragma: no cover - depends on the environment
-        logger.warning("research_manager_submissions_not_recorded error=%s", error)
-
-
 def _retry_indexes_forever(stop: threading.Event) -> None:
     """Keep trying ensure_indexes() with exponential backoff until it succeeds.
 
@@ -97,7 +84,6 @@ async def lifespan(_: FastAPI):
     try:
         ensure_indexes()
         logger.info("mongodb_indexes_ready db=%s", settings.mongodb_db_name)
-        _settle_manager_research()
     except Exception as error:  # pragma: no cover - depends on the environment
         logger.error("mongodb_index_setup_failed error=%s -- retrying in background", error)
         threading.Thread(

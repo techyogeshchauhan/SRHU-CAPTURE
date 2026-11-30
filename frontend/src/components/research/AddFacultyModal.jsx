@@ -60,7 +60,7 @@ export default function AddFacultyModal({ open, onClose, onAdded, initialName = 
       onClose={() => !saving && onClose()}
       eyebrow="Add faculty member"
       title="Someone not in the list yet?"
-      subtitle="Adds them as a teacher, so their research can be recorded. The Dean sees them on the Teachers page."
+      subtitle="Adds them as a teacher, so their research can be recorded. The Director sees them on the Teachers page."
       zIndex={70}
       footer={
         <>
@@ -115,7 +115,7 @@ export default function AddFacultyModal({ open, onClose, onAdded, initialName = 
             Email them an invitation to set a password
             <span className="block text-xs text-muted">
               So they can sign in, see their research and flag mistakes. Leave it off to only record their research for
-              now — the Dean can invite them later.
+              now — the Director can invite them later.
             </span>
           </span>
         </label>

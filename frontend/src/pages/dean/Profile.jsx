@@ -149,7 +149,7 @@ function DeanProfile() {
     navigate("/login", { replace: true });
   };
 
-  const displayName = profile?.name?.trim() || "Dean";
+  const displayName = profile?.name?.trim() || "Director";
   const displayEmail = profile?.email || account?.email || "—";
   const accountId = profile?.id || account?.id || "";
   const isVerified = Boolean(account?.emailConfirmedAt);

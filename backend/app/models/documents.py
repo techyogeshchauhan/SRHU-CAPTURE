@@ -43,6 +43,11 @@ TEACHER_EDITABLE_STATUSES = (
     "draft", "submitted", "pending", "under_review", "rejected", "revoked",
 )
 
+# Statuses a teacher may delete their event from: not while it waits in the
+# Dean's queue (the Dean would lose it without being told), and not once it
+# is approved. Mirrors TEACHER_DELETABLE_STATUSES in frontend/src/utils/constants.js.
+TEACHER_DELETABLE_STATUSES = ("draft", "rejected", "revoked")
+
 # Post-approval delivery stages the Dean moves an event through. "in_progress"
 # was removed from event tracking: an approved event now goes straight to
 # completed. Events already stored as in_progress are moved to approved by
@@ -443,8 +448,9 @@ def new_event_type_document(
 RESEARCH_VERIFICATION_STATUSES = (
     "draft",               # being prepared; invisible to the Dean
     "submitted",           # in the Dean's verification queue
-    "verified",            # accepted: checked by the Dean, or recorded by the
-                           # Event Manager (verified_by.role says which)
+    "verified",            # accepted: checked by the Dean -- or, before every
+                           # submission needed the Dean, recorded by the Event
+                           # Manager (verified_by.role == "event_manager")
     "changes_requested",   # fixable: the Dean asked for a correction
     "rejected",            # not a valid record (duplicate, not research ...)
 )

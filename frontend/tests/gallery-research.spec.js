@@ -105,18 +105,11 @@ for (const [role, width] of [["teacher", 1440], ["event_manager", 1440], ["event
     const saved = await request.get(`${API}/research/records/${id}`, { headers });
     expect(saved.status()).toBe(200);
     expect((await saved.json()).record.record_date).toBe("2026-10-01");
-    await page.getByRole("button", { name: manager ? "Record" : "Submit for verification", exact: true }).click();
-    await expect(page.getByText(manager ? "Recorded in the research portfolio." : "Sent to the Dean for verification.", { exact: false })).toBeVisible();
+    // The Event Manager's submission waits for the Director, as a teacher's does.
+    await page.getByRole("button", { name: "Submit for verification", exact: true }).click();
+    await expect(page.getByText("Sent to the Director for verification.", { exact: false })).toBeVisible();
     const submitted = (await (await request.get(`${API}/research/records/${id}`, { headers })).json()).record;
-    expect(submitted.verification_status).toBe(manager ? "verified" : "submitted");
-    if (manager) {
-      await page.getByRole("link", { name: "Update", exact: true }).click();
-      await page.getByLabel(/^Title/).fill(`${title} accepted update`);
-      await page.getByRole("button", { name: "Save changes", exact: true }).click();
-      await expect(page.getByRole("heading", { name: `${title} accepted update`, exact: true })).toBeVisible();
-      const updated = (await (await request.get(`${API}/research/records/${id}`, { headers })).json()).record;
-      expect(updated.verification_status).toBe("verified");
-    }
+    expect(submitted.verification_status).toBe("submitted");
   });
 }
 

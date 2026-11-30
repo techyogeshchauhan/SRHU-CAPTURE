@@ -206,7 +206,7 @@ def export_naac(records: list[dict], people: dict, *, period: str) -> bytes:
     cover["A2"].font = _NOTE_FONT
     cover["A4"] = (
         "Each sheet lists one kind of output with the columns NAAC's data templates ask for. "
-        "Every row was verified by the Dean against its evidence in Campus Capture."
+        "Every row was verified by the Director against its evidence in Campus Capture."
     )
     cover["A4"].alignment = _WRAP
     cover.column_dimensions["A"].width = 110
@@ -336,7 +336,7 @@ def import_template() -> bytes:
         "",
         "One sheet per kind of research. Fill in one row per record; leave a sheet empty if you have none of that kind.",
         f"'{EMAIL_HEADER}' is the email address of the teacher's Campus Capture account — it decides whose portfolio the record joins.",
-        "Columns marked * are needed before a record can be sent to the Dean. Imported records arrive as drafts, so "
+        "Columns marked * are needed before a record can be sent to the Director. Imported records arrive as drafts, so "
         "you can attach evidence and fill gaps before submitting.",
         "Dates are YYYY-MM-DD (or real Excel dates). Where a column has a drop-down, pick from it.",
         "Do not rename the sheets or the header row. Up to 500 rows per file.",

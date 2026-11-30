@@ -86,7 +86,7 @@ export default function SubmissionsGroupedList({
   isFiltered = false,
   onClearFilters,
   selectedEventType = "",
-  title = "Dean's Review Queue",
+  title = "Director's Review Queue",
   showReviewQueueLink = true,
   warningBanner = null,
   renderRowActions = null,
@@ -399,7 +399,7 @@ export default function SubmissionsGroupedList({
             <Link
               to="/dean/events"
               className="btn btn-ghost btn-xs border border-line/70 font-medium text-ink"
-              title="Open Dean review queue"
+              title="Open Director review queue"
             >
               Review queue
               <IconArrowRight className="h-3.5 w-3.5" />

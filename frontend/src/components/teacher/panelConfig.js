@@ -31,3 +31,19 @@ export const EVENT_MANAGER_PANEL = {
   approval: true,
   reports: true,
 };
+
+/**
+ * The Director (role "dean") keeping their own research with the authoring
+ * research pages (/dean/my/research...), inside the Director's own shell. What
+ * they submit is accepted at once: no one is above them to verify it. Only the
+ * research pages use this panel.
+ */
+export const DIRECTOR_RESEARCH_PANEL = {
+  role: "dean",
+  base: "/dean/my",
+  api: "/dean",
+  label: "Director Panel",
+  roleLabel: "Director",
+  approval: false,
+  reports: false,
+};

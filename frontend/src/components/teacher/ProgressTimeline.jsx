@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { buildTimeline, describeEntry } from "../../utils/eventHistory";
 import { isPendingStatus, trackOf } from "./status";
 
-const ROLE_LABEL = { teacher: "Teacher", dean: "Dean", admin: "Admin", superadmin: "Super Admin", event_manager: "Event Manager" };
+const ROLE_LABEL = { teacher: "Teacher", dean: "Director", admin: "Admin", superadmin: "Super Admin", event_manager: "Event Manager" };
 
 const WAITING_TRACK = "#64748B"; // slate: a step that has not happened yet
 
@@ -86,7 +86,7 @@ export default function ProgressTimeline({ event, viewerId, perspective = "teach
                     className={`rounded-xl border ${compact ? "mt-2 px-3 py-1.5" : "mt-3 px-3.5 py-2.5"}`}
                   >
                     <span className="block text-[10px] font-semibold uppercase tracking-[.14em] text-muted">
-                      {entry.actor_role === "dean" ? "Dean’s remarks" : "Note"}
+                      {entry.actor_role === "dean" ? "Director’s remarks" : "Note"}
                     </span>
                     <span className={`block whitespace-pre-line text-ink ${compact ? "mt-0.5 text-xs leading-5" : "mt-1 text-sm leading-6"}`}>
                       {entry.note}
@@ -105,12 +105,12 @@ export default function ProgressTimeline({ event, viewerId, perspective = "teach
             <span className={`tl-node ${compact ? "!top-[0.8rem] !h-2.5 !w-2.5" : ""}`} aria-hidden="true" />
             <div className={`rounded-xl border border-dashed border-line/20 ${compact ? "px-3 py-2" : "px-4 py-3"}`}>
               <p className={`font-display font-semibold text-ink ${compact ? "text-xs" : "text-sm"}`}>
-                Pending Dean review
+                Pending Director review
               </p>
               <p className={`text-muted ${compact ? "mt-0.5 text-[11px]" : "mt-0.5 text-xs"}`}>
                 {perspective === "dean"
                   ? "Waiting for your decision."
-                  : "The Dean has not decided yet. You will see the outcome, and any remarks, here."}
+                  : "The Director has not decided yet. You will see the outcome, and any remarks, here."}
               </p>
             </div>
           </li>

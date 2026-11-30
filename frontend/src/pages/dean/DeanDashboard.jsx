@@ -462,11 +462,11 @@ export default function DeanDashboard() {
     >
       <div className="mx-auto w-full max-w-wrap px-5 py-8 sm:px-8">
         <PageHero
-          eyebrow="Dean Panel"
+          eyebrow="Director Panel"
           title="Campus Event"
           accent="Overview"
           subtitle={`Welcome back, ${
-            deanProfile?.name || "Dean"
+            deanProfile?.name || "Director"
           }. Review, filter and track every event submitted across campus.`}
           actions={
             <>
@@ -753,7 +753,7 @@ export default function DeanDashboard() {
                     Review Queue
                   </h2>
                   <p className="prose-muted text-xs">
-                    Submissions awaiting Dean approval, sorted oldest first
+                    Submissions awaiting Director approval, sorted oldest first
                   </p>
                 </div>
               </div>

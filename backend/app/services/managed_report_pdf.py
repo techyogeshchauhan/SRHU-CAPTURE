@@ -630,7 +630,7 @@ def _event_sections(
             Paragraph(f"{number}. Approval", styles["section"]),
             _key_value_table([
                 ("Status", "<b>Approved</b>"),
-                ("Approved by", rich(f"{approved_by} (Dean)" if approved_by != "Dean" else "Dean")),
+                ("Approved by", rich(f"{approved_by} (Director)" if approved_by != "Director" else "Director")),
                 ("Approved on", escape(approved_on or "Not recorded")),
             ], styles),
         ]

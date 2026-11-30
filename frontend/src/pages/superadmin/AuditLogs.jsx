@@ -22,7 +22,7 @@ const ACTION_FILTERS = [
   { key: "user_activated", label: "Activations" },
   { key: "user_password_reset", label: "Password Resets" },
   { key: "user_profile_updated", label: "Profile Updates" },
-  { key: "dean_created", label: "Dean Created" },
+  { key: "dean_created", label: "Director Created" },
   { key: "event_manager_created", label: "Event Manager Created" },
   { key: "event_manager_invite_resent", label: "Invites Resent" },
   { key: "teachers_bulk_onboarded", label: "Bulk Onboarding" },

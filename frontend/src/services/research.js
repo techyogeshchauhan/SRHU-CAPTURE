@@ -53,9 +53,9 @@ export const deleteResearch = (id) => apiJson(`/research/records/${id}`, { metho
 export const bulkDeleteResearch = (ids) =>
   apiJson("/research/records/bulk-delete", { method: "POST", body: { ids } });
 
-/** Event Manager: record several ready research submissions in one action. */
-export const bulkRecordResearch = (ids) =>
-  apiJson("/research/records/bulk-record", { method: "POST", body: { ids } });
+/** Event Manager: send several ready records to the Dean for verification in one action. */
+export const bulkSubmitResearch = (ids) =>
+  apiJson("/research/records/bulk-submit", { method: "POST", body: { ids } });
 
 /** Event Manager: every record matching the filters that may be deleted (ids, titles). */
 export const deletableResearchIds = (params) => apiJson(`/research/records/deletable-ids${query(params)}`);

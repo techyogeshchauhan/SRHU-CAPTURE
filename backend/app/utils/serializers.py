@@ -37,18 +37,26 @@ def _serialize_value(value: Any) -> Any:
     return value
 
 
+# Never sent to any client: when, and by whom, the Dean removed an event or a
+# research record from their own view. Its teacher or Event Manager is not to
+# learn of it, and the Dean no longer sees the item; the audit log keeps who
+# and when. Checks read these from the stored document, never the response.
+PRIVATE_FIELDS = frozenset({"dean_removed_at", "dean_removed_by"})
+
+
 def serialize(document: dict | None, *, exclude: tuple[str, ...] = ()) -> dict | None:
     """Return a copy of ``document`` with ``_id`` exposed as ``id``.
 
     ObjectIds become strings and datetimes become ISO-8601 strings so the
-    result can be returned straight from a FastAPI route.
+    result can be returned straight from a FastAPI route. PRIVATE_FIELDS are
+    always left out.
     """
     if document is None:
         return None
 
     result: dict[str, Any] = {}
     for key, value in document.items():
-        if key in exclude:
+        if key in exclude or key in PRIVATE_FIELDS:
             continue
         if key == "_id":
             result["id"] = str(value)

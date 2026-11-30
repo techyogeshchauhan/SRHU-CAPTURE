@@ -100,22 +100,26 @@ class BulkDraftTests(unittest.TestCase):
         self.assertEqual(events.find_one({"_id": ObjectId(bare)})["status"], "draft")
         self.assertEqual(self.announce.call_count, 2)  # the Deans hear about each one
 
-    def test_teacher_bulk_delete_keeps_approved_events(self) -> None:
+    def test_teacher_bulk_delete_keeps_waiting_and_approved_events(self) -> None:
         d1 = self.draft("Draft")
+        rejected = self.draft("Refused", status="rejected")
         pending = self.draft("Waiting", status="pending")
         approved = self.draft("Approved", status="approved")
         response = self.client.post(
             "/teacher/events/bulk-delete",
-            json={"event_ids": [d1, pending, approved]},
+            json={"event_ids": [d1, rejected, pending, approved]},
             headers=self.auth(self.teacher),
         )
         body = response.json()
         self.assertEqual(body["deleted_count"], 2, body)
         self.assertIsNone(events.find_one({"_id": ObjectId(d1)}))
-        self.assertIsNone(events.find_one({"_id": ObjectId(pending)}))
+        self.assertIsNone(events.find_one({"_id": ObjectId(rejected)}))
         self.assertEqual(event_media.count_documents({"event_id": d1}), 0)  # files go with it
+        # Still in the Director's queue, or approved: kept, with the reason.
+        self.assertIsNotNone(events.find_one({"_id": ObjectId(pending)}))
         self.assertIsNotNone(events.find_one({"_id": ObjectId(approved)}))
         by_id = {r["event_id"]: r for r in body["results"]}
+        self.assertIn("waiting for the Director", by_id[pending]["reason"])
         self.assertIn("approved", by_id[approved]["reason"])
 
     def test_only_teachers_use_the_teacher_routes(self) -> None:
