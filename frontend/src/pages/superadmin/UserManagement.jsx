@@ -34,7 +34,7 @@ import {
 const ROLE_TABS = [
   { key: "all", label: "All" },
   { key: "teacher", label: "Teachers" },
-  { key: "dean", label: "Deans" },
+  { key: "dean", label: "Directors" },
   { key: "superadmin", label: "Super Admins" },
   { key: "event_manager", label: "Event Managers" },
 ];
@@ -55,20 +55,20 @@ const formatJoined = (iso) => {
 const ACTIONS = {
   dean: {
     eyebrow: "Change role",
-    title: "Promote to Dean?",
+    title: "Promote to Director?",
     body: (name) => `${name} will be able to review, approve and reject event proposals from every teacher.`,
-    confirm: "Make Dean",
+    confirm: "Make Director",
     busy: "Updating…",
     tone: "btn-brand",
     method: "PATCH",
     path: (id) => `/superadmin/users/${id}/make-dean`,
-    success: (name) => `${name} is now a Dean.`,
-    failure: "Failed to make user Dean.",
+    success: (name) => `${name} is now a Director.`,
+    failure: "Failed to make user Director.",
   },
   teacher: {
     eyebrow: "Change role",
     title: "Change back to Teacher?",
-    body: (name) => `${name} will lose Dean access and return to submitting their own events for review.`,
+    body: (name) => `${name} will lose Director access and return to submitting their own events for review.`,
     confirm: "Make Teacher",
     busy: "Updating…",
     tone: "btn-brand",
@@ -408,7 +408,7 @@ function UserManagement() {
       profile={profile}
       onLogout={handleLogout}
       railBadge={loading ? undefined : (counts.all ?? total)}
-      railNote="Promoting a teacher to Dean takes effect immediately. Deleting an account cannot be undone."
+      railNote="Promoting a teacher to Director takes effect immediately. Deleting an account cannot be undone."
     >
       <div className="mx-auto w-full max-w-wrap px-5 py-8 sm:px-8">
 
@@ -416,7 +416,7 @@ function UserManagement() {
           eyebrow="Super Admin"
           title="User"
           accent="Management"
-          subtitle="Every registered account across Swami Rama Himalayan University. Promote teachers to Deans, step Deans back to teachers, or remove accounts."
+          subtitle="Every registered account across Swami Rama Himalayan University. Promote teachers to Directors, step Directors back to teachers, or remove accounts."
           actions={
             // Four actions in the hero's narrow column: they wrap onto a
             // second line (right-aligned on wide screens) instead of running
@@ -445,7 +445,7 @@ function UserManagement() {
               </Link>
               <Link to="/superadmin/create-dean" className="btn btn-primary">
                 <IconUserPlus />
-                Create Dean
+                Create Director
               </Link>
             </div>
           }
@@ -1063,8 +1063,8 @@ function RowActions({ user, self, busy, onAct, onEdit, onReset }) {
           onClick={() => onAct("dean")}
           disabled={busy}
           className="btn btn-brand btn-xs btn-icon"
-          title="Promote to Dean"
-          aria-label="Promote to Dean"
+          title="Promote to Director"
+          aria-label="Promote to Director"
         >
           <IconAward className="h-4 w-4" />
         </button>

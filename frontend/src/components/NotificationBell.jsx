@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { apiJson } from "../services/api";
 import { useOriginState } from "../hooks/useOriginState";
 import {
   clearAllNotifications,
   deleteNotification,
-  evaluateEventReminders,
   fetchNotifications,
   markAllNotificationsAsRead,
   markNotificationAsRead,
@@ -17,6 +15,7 @@ import {
   IconActivity,
   IconAlertTriangle,
   IconArrowRight,
+  IconAward,
   IconBell,
   IconCheck,
   IconCheckCircle,
@@ -47,19 +46,39 @@ const TYPE_META = {
   reminder: { Icon: IconClock, track: "#0EA5E9", label: "Reminders" },
   submitted: { Icon: IconInbox, track: trackOf("pending"), label: "New" },
   resubmitted: { Icon: IconRefresh, track: trackOf("under_review"), label: "Resubmitted" },
+  // Research records (routers/research.py): they carry data.research_id, not an event.
+  research_verified: { Icon: IconCheckCircle, track: trackOf("approved"), label: "Research verified" },
+  research_changes: { Icon: IconAlertTriangle, track: trackOf("pending"), label: "Research changes" },
+  research_rejected: { Icon: IconXCircle, track: trackOf("rejected"), label: "Research rejected" },
+  research_unverified: { Icon: IconXCircle, track: trackOf("revoked"), label: "Verification withdrawn" },
+  research_added: { Icon: IconAward, track: "#0EA5E9", label: "Research added" },
+  research_removed: { Icon: IconTrash, track: trackOf("rejected"), label: "Research removed" },
+  research_flagged: { Icon: IconAlertTriangle, track: trackOf("under_review"), label: "Correction" },
+  research_submitted: { Icon: IconInbox, track: trackOf("pending"), label: "Research submitted" },
+  research_reminder: { Icon: IconClock, track: "#0EA5E9", label: "Outcome due" },
+  research_showcase: { Icon: IconAward, track: trackOf("published"), label: "Showcase" },
+  // The "Research" filter tab: every research_* type together.
+  research: { Icon: IconAward, track: "#0EA5E9", label: "Research" },
 };
 
 const FALLBACK_META = { Icon: IconBell, track: "#64748B", label: "Other" };
 
 /** The filter tabs each role gets — only the kinds that role can receive. */
 const FILTERS = {
-  teacher: ["all", "approved", "rejected", "revoked", "needs_changes", "progress", "reminder"],
-  dean: ["all", "submitted", "resubmitted"],
+  teacher: ["all", "approved", "rejected", "revoked", "needs_changes", "progress", "research", "reminder"],
+  dean: ["all", "submitted", "resubmitted", "research"],
   superadmin: ["all", "submitted", "approved", "rejected"],
 };
 
+/** Whether a notification belongs under a filter tab ("research" covers every research_* type). */
+const inFilter = (notification, key) =>
+  key === "all" ||
+  (key === "research"
+    ? String(notification.notification_type || "").startsWith("research_")
+    : notification.notification_type === key);
+
 const EMPTY_COPY = {
-  teacher: "You will be told here when the Dean approves, rejects or moves one of your events.",
+  teacher: "You will be told here when the Director approves, rejects or moves one of your events.",
   dean: "New and resubmitted events for your review will appear here.",
   superadmin: "System and event activity notifications will appear here.",
 };
@@ -68,22 +87,16 @@ const POLL_INTERVAL_MS = 30_000;
 const TOAST_MS = 6_000;
 
 /**
- * Every page mounts its own bell, so without this the reminder check would
- * re-run on each navigation. Once per user per interval is plenty; a check
- * that was cut short (unmount) does not count.
- */
-const REMINDER_RECHECK_MS = 10 * 60 * 1000;
-const lastReminderCheck = new Map(); // userId -> timestamp
-
-/**
  * The notification bell, for every role that has one.
  *
  * Polls the signed-in user's own feed. Anything that arrives after the first
  * load also raises a toast, and `onNew` lets the page behind it refresh — the
  * Dean dashboard uses it to update its counts when a submission comes in.
  *
- * For teachers it also runs the event-day reminder check once per visit, so
- * "your event is tomorrow" notices are created without any server scheduler.
+ * It no longer creates "your event is today / tomorrow" reminders: events are
+ * recorded after they happen (no future dates), so such a reminder could only
+ * ever describe an event that had already started. Reminders created before
+ * are still listed (the "Reminders" tab).
  */
 export default function NotificationBell({ currentUser, onNew }) {
   const navigate = useNavigate();
@@ -113,6 +126,16 @@ export default function NotificationBell({ currentUser, onNew }) {
 
   const panelBase = currentUser?.role === "event_manager" ? "/event_manager" : `/${role}`;
   const eventPath = (id) => `${panelBase}/events/${id}`;
+  // Where a notification leads: its event, or its research record.
+  const targetOf = (notif) => {
+    const eventId = notif.event_id || notif.data?.event_id;
+    if (eventId) return { path: eventPath(eventId), label: "View event" };
+    const researchId = notif.data?.research_id;
+    if (researchId && currentUser?.role !== "superadmin") {
+      return { path: `${panelBase}/research/${researchId}`, label: "View record" };
+    }
+    return null;
+  };
 
   /* ---- Fetch, and spot what is new since the last look ---- */
   const loadNotifications = useCallback(async () => {
@@ -176,40 +199,6 @@ export default function NotificationBell({ currentUser, onNew }) {
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [loadNotifications]);
-
-  /* ---- Teachers: event-day reminders, once per visit ---- */
-  useEffect(() => {
-    if (!userId || currentUser?.role !== "teacher") return undefined;
-    const last = lastReminderCheck.get(userId) || 0;
-    if (Date.now() - last < REMINDER_RECHECK_MS) return undefined;
-    let cancelled = false;
-
-    (async () => {
-      try {
-        const [{ events = [] } = {}, existing] = await Promise.all([
-          apiJson("/teacher/events?reminders=true"),
-          fetchNotifications(userId),
-        ]);
-        if (cancelled) return;
-        const created = await evaluateEventReminders(userId, events, existing, {
-          isCancelled: () => cancelled,
-        });
-        if (!cancelled) lastReminderCheck.set(userId, Date.now());
-        if (created && !cancelled) {
-          // Reminders are generated on this device; they are not "news" to toast.
-          const list = await fetchNotifications(userId);
-          list.forEach((n) => knownIds.current?.add(n.id));
-          setNotifications(list);
-        }
-      } catch (err) {
-        console.warn("Reminder check skipped:", err);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [userId, currentUser?.role]);
 
   /* ---- Toasts clear themselves ---- */
   useEffect(() => {
@@ -281,15 +270,15 @@ export default function NotificationBell({ currentUser, onNew }) {
     }
   };
 
-  /** Open the event — the page that carries its status, history and remarks. */
+  /** Open the event or research record — the page that carries its status, history and remarks. */
   const openNotification = (notif) => {
     markRead(notif);
     setOpen(false);
     setHistoryOpen(false);
     setToasts((prev) => prev.filter((t) => t.id !== notif.id));
 
-    const eventId = notif.event_id || notif.data?.event_id;
-    if (eventId) navigate(eventPath(eventId));
+    const target = targetOf(notif);
+    if (target) navigate(target.path);
   };
 
   const editAndResubmit = (notif) => {
@@ -301,10 +290,10 @@ export default function NotificationBell({ currentUser, onNew }) {
   };
 
   const filteredHistory = notifications.filter((n) => {
-    if (historyFilter !== "all" && n.notification_type !== historyFilter) return false;
+    if (!inFilter(n, historyFilter)) return false;
     const q = historySearch.trim().toLowerCase();
     if (!q) return true;
-    return [n.title, n.message, n.data?.event_name].some((field) =>
+    return [n.title, n.message, n.data?.event_name, n.data?.research_title].some((field) =>
       String(field || "").toLowerCase().includes(q)
     );
   });
@@ -312,6 +301,7 @@ export default function NotificationBell({ currentUser, onNew }) {
   /* ---- One notification row ---- */
   const renderItem = (notif, compact) => {
     const meta = TYPE_META[notif.notification_type] || FALLBACK_META;
+    const target = targetOf(notif);
     const canEdit =
       role === "teacher" &&
       notif.event_id &&
@@ -384,10 +374,10 @@ export default function NotificationBell({ currentUser, onNew }) {
               {notif.message}
             </p>
 
-            {notif.event_id && (
+            {target && (
               <div className={`flex flex-wrap gap-1.5 ${compact ? "mt-2" : "mt-3"}`}>
                 <span className="btn btn-ghost btn-xs text-ink inline-flex items-center gap-1">
-                  View event
+                  {target.label}
                   <IconArrowRight className="h-3 w-3" />
                 </span>
                 {canEdit && (
@@ -565,10 +555,7 @@ export default function NotificationBell({ currentUser, onNew }) {
 
         <div className="mt-3.5 flex flex-wrap gap-1.5" role="tablist" aria-label="Filter notifications">
           {(FILTERS[role] || ["all"]).map((key) => {
-            const count =
-              key === "all"
-                ? notifications.length
-                : notifications.filter((n) => n.notification_type === key).length;
+            const count = notifications.filter((n) => inFilter(n, key)).length;
             return (
               <button
                 key={key}
@@ -690,13 +677,13 @@ export default function NotificationBell({ currentUser, onNew }) {
                 <div className="min-w-0 flex-1">
                   <p className="font-display text-sm font-semibold text-ink">{notif.title}</p>
                   <p className="mt-0.5 line-clamp-2 text-sm text-muted">{notif.message}</p>
-                  {notif.event_id && (
+                  {targetOf(notif) && (
                     <button
                       type="button"
                       onClick={() => openNotification(notif)}
                       className="link mt-1.5 font-display text-xs font-semibold"
                     >
-                      View event →
+                      {targetOf(notif).label} →
                     </button>
                   )}
                 </div>

@@ -147,8 +147,8 @@ class ResearchBulkDeleteRequest(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=500)
 
 
-class ResearchBulkRecordRequest(BaseModel):
-    """The Event Manager's bulk record action: selected record ids."""
+class ResearchBulkSubmitRequest(BaseModel):
+    """The Event Manager's bulk submit to the Dean: selected record ids."""
 
     ids: list[str] = Field(min_length=1, max_length=500)
 

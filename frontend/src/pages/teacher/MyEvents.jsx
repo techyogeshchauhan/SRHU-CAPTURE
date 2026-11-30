@@ -4,7 +4,7 @@ import { apiJson } from "../../services/api";
 import { downloadMyEventsExcel } from "../../services/downloads";
 import { useOriginState } from "../../hooks/useOriginState";
 import { fetchCurrentUser, signOut } from "../../services/auth";
-import { canTeacherEditEvent, getRefusalReason } from "../../utils/constants";
+import { canTeacherDeleteEvent, canTeacherEditEvent, getRefusalReason } from "../../utils/constants";
 import { localDateKey, localDateKeyOffset } from "../../utils/dates";
 import {
   getTeacherDrafts,
@@ -110,7 +110,7 @@ function EventActions({ item, canDelete, onDuplicate, onDelete, originState, onR
         </Link>
       )}
 
-      {!item.isDraft && isRefusedStatus(item.status) && (
+      {!item.isDraft && isRefusedStatus(item.status) && canTeacherEditEvent(item) && (
         <Link
           to={`${panel.base}/create-event?editEventId=${item.id}`}
           state={originState}
@@ -198,7 +198,10 @@ function MyEvents() {
   const [bulkSubmit, setBulkSubmit] = useState(false); // the confirm dialog is open
   const [bulkSubmitting, setBulkSubmitting] = useState(false);
 
-  const activeFilter = searchParams.get("filter") || "all";
+  // "submitted" is what older links (and the wizard, before) used for the
+  // Pending tab; read it as "pending" so that tab is the one selected.
+  const filterParam = searchParams.get("filter") || "all";
+  const activeFilter = filterParam === "submitted" ? "pending" : filterParam;
   const activeEventType = panel.role === "event_manager" ? searchParams.get("type") || "" : "";
 
   // Data state. `events` is the page of saved events the server sent, under
@@ -386,7 +389,7 @@ function MyEvents() {
   // What the server is asked for, shared with the Excel download.
   const listFilters = useMemo(() => ({
     q: searchTerm,
-    status: activeFilter === "submitted" ? "pending" : activeFilter,
+    status: activeFilter,
     event_type: activeEventType,
     start_date: dateRange.start,
     end_date: dateRange.end,
@@ -503,7 +506,10 @@ function MyEvents() {
   const pageItems = [...(currentPage === 1 ? localInTab : []), ...events];
   const matchingCount = listing.total + localInTab.length;
 
-  const canDeleteItem = (item) => item.isDraft || canTeacherEditEvent(item);
+  // A teacher deletes drafts and refused events only (not one waiting for the
+  // Director); an Event Manager's own events keep their wider window.
+  const canDeleteItem = (item) =>
+    item.isDraft || (panel.role === "teacher" ? canTeacherDeleteEvent(item) : canTeacherEditEvent(item));
 
   // ---- Select, then submit / report / delete ------------------------------
   // Every row can be selected, in both panels. Submit covers the drafts saved
@@ -1392,7 +1398,7 @@ function MyEvents() {
       >
         <p className="text-sm text-ink">
           {panel.approval
-            ? "Each draft goes to the Dean for review, checked exactly as the form checks it: a draft missing a mandatory photo or document, or an unfinished detail, is left as a draft and the reason is shown."
+            ? "Each draft goes to the Director for review, checked exactly as the form checks it: a draft missing a mandatory photo or document, or an unfinished detail, is left as a draft and the reason is shown."
             : "Each draft is recorded at once, checked exactly as the form checks it: a draft missing a mandatory photo or document, or an unfinished detail, is left as a draft and the reason is shown."}
         </p>
         <ul className="mt-3 max-h-40 space-y-1 overflow-y-auto rounded-xl border hairline bg-raised/40 px-3 py-2 text-xs text-ink">

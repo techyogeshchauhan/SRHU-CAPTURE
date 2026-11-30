@@ -1,8 +1,9 @@
 import { outcomeLabel, outcomeTrack, verificationMeta } from "../../utils/research";
 
 /**
- * Where the record stands. `recorded` marks one the Event Manager submitted:
- * accepted at once, without the Dean, so it reads "Recorded".
+ * Where the record stands. `recorded` marks one the Event Manager recorded
+ * before every submission needed the Dean: accepted without the Dean, so it
+ * reads "Recorded".
  */
 export function VerificationChip({ status, recorded = false, size = "sm" }) {
   const meta = verificationMeta(status);

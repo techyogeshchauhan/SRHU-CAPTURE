@@ -132,11 +132,13 @@ class ToolsTest(ResearchFixture, unittest.TestCase):
         self.assertEqual(listed["total"], 1)
         book = load_workbook(BytesIO(self.download(f"/research/export.xlsx?faculty_id={OTHER_TEACHER_ID}", "manager").content))
         self.assertEqual(book["Journal publication"].cell(row=2, column=1).value, "Meera Joshi, Arjun Rawat")
-        # The Event Manager can change who the co-authors are; a teacher cannot name any.
+        # The Event Manager can change who the co-authors are; a teacher names
+        # them on their own record too.
         cleared = self.call("PATCH", f"/research/records/{paper['id']}", "manager", json={"co_faculty_ids": []})["record"]
         self.assertEqual(cleared["co_faculty"], [])
-        self.call("POST", "/research/records", "teacher", 403,
-                  json={**copy.deepcopy(JOURNAL), "co_faculty_ids": [str(OTHER_TEACHER_ID)]})
+        own = self.call("POST", "/research/records", "teacher", 201,
+                        json={**copy.deepcopy(JOURNAL), "co_faculty_ids": [str(OTHER_TEACHER_ID)]})["record"]
+        self.assertEqual(own["co_faculty_ids"], [str(OTHER_TEACHER_ID)])
         self.call("POST", "/research/records", "manager", 400,
                   json={**copy.deepcopy(JOURNAL), "faculty_id": str(TEACHER_ID), "co_faculty_ids": [str(MANAGER_ID)]})
 

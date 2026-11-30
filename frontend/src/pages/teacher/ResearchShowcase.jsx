@@ -193,7 +193,7 @@ export default function ResearchShowcase() {
                 className="btn btn-primary btn-xs"
                 title={dirty ? "Save your changes first" : undefined}
               >
-                {showcase.status === "sent" ? "Send again" : "Send to the Dean"}
+                {showcase.status === "sent" ? "Send again" : "Send to the Director"}
               </button>
             </div>
           )}
@@ -232,10 +232,10 @@ export default function ResearchShowcase() {
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted">
                 {showcase.status === "sent"
-                  ? `Sent to the Dean ${when(showcase.sent_at)}${
+                  ? `Sent to the Director ${when(showcase.sent_at)}${
                       (showcase.viewed_by || []).length ? ` · seen by ${showcase.viewed_by.map((v) => v.name).join(", ")}` : " · not opened yet"
                     }`
-                  : "Draft — the Dean sees it once you send it."}
+                  : "Draft — the Director sees it once you send it."}
                 {manager && ` · by ${showcase.owner_name}`}
               </p>
               <div className="flex gap-1.5" role="tablist" aria-label="View">
@@ -244,7 +244,7 @@ export default function ResearchShowcase() {
                 </button>
                 <button type="button" role="tab" aria-selected={mode === "preview"} onClick={() => setMode("preview")} className="tab">
                   <IconEye className="h-4 w-4" />
-                  Preview as the Dean
+                  Preview as the Director
                 </button>
               </div>
             </div>
@@ -325,7 +325,7 @@ export default function ResearchShowcase() {
                                 </span>
                                 {lapsed && (
                                   <span className="mt-0.5 block text-xs font-medium text-err">
-                                    No longer verified — the Dean will not see it.
+                                    No longer verified — the Director will not see it.
                                   </span>
                                 )}
                               </span>
@@ -446,9 +446,9 @@ export default function ResearchShowcase() {
       <Modal
         open={confirm === "send"}
         onClose={() => busy !== "send" && setConfirm("")}
-        eyebrow="Send to the Dean"
-        title={showcase?.status === "sent" ? "Send the updated showcase?" : "Send this showcase to the Dean?"}
-        subtitle="Every Dean is notified. They see it as in the preview, and can download it as a PDF."
+        eyebrow="Send to the Director"
+        title={showcase?.status === "sent" ? "Send the updated showcase?" : "Send this showcase to the Director?"}
+        subtitle="Every Director is notified. They see it as in the preview, and can download it as a PDF."
         footer={
           <>
             <button type="button" onClick={() => setConfirm("")} disabled={busy === "send"} className="btn btn-ghost">

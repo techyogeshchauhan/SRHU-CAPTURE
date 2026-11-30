@@ -68,7 +68,7 @@ def reminders_for(record: dict, today: date) -> list[Reminder]:
         if waited is not None and waited >= 7:
             found.append(Reminder(
                 "changes-pending",
-                f"The Dean asked for changes {waited} days ago and the record has not been resubmitted.",
+                f"The Director asked for changes {waited} days ago and the record has not been resubmitted.",
                 "update",
             ))
     elif state == "draft":
@@ -76,7 +76,7 @@ def reminders_for(record: dict, today: date) -> list[Reminder]:
         if idle is not None and idle >= 30:
             found.append(Reminder(
                 "draft-idle",
-                f"This draft has not been touched for {idle} days. Finish it and send it to the Dean.",
+                f"This draft has not been touched for {idle} days. Finish it and send it to the Director.",
                 "submit",
             ))
 

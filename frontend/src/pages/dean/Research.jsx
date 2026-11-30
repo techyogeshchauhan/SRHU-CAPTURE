@@ -33,23 +33,29 @@ import {
 } from "../../services/research";
 import { GALLERY_PERIODS, periodOf, periodRange } from "../../utils/galleryAlbums";
 
-// The Dean's lists. What the Event Manager submitted is recorded as it is,
-// with no status and nothing to verify -- the page opens on it. A teacher's
-// own submission waits for the Dean, who verifies it or sends it back from
-// the record's page.
+// The Dean's lists. The page opens on the research portfolio, "Research
+// records": the Event Manager's accepted research (verified by the Dean, or
+// recorded before the Dean verified every submission) and the Director's own
+// research. Whatever the Event Manager or a teacher submits waits in
+// "Awaiting verification" until the Dean verifies it or sends it back from
+// the record's page. The Director keeps their own research under "My research"
+// (ResearchNav), with the pages a teacher uses.
 const SUBMITTED = "event_manager";
+const MY_RESEARCH = "/dean/my/research";
 const DEAN_RESEARCH_TABS = [SUBMITTED, "submitted", "verified", "changes_requested", "rejected"];
 const DEAN_RESEARCH_TAB_LABELS = {
-  [SUBMITTED]: "Event Manager records",
-  submitted: "Teacher submissions",
+  [SUBMITTED]: "Research records",
+  submitted: "Awaiting verification",
   verified: "Verified (teachers)",
   changes_requested: "Sent back",
 };
 
 /**
- * The Dean's research page: every record the Event Manager has submitted,
- * newest research date first, with a period filter, a category filter and
- * search. The filters live in the URL, so a filtered view can be shared.
+ * The Dean's research page: the research portfolio (the Event Manager's
+ * accepted research and the Director's own), newest research date first, and
+ * the verification lists, with a period filter, a
+ * category filter and search. The filters live in the URL, so a filtered
+ * view can be shared.
  */
 export default function Research() {
   const { category: routeCategory = "" } = useParams();
@@ -380,9 +386,9 @@ export default function Research() {
             <p className="h3 text-ink">No research records here</p>
             <p className="prose-muted mt-1 max-w-md text-sm">
               {view === SUBMITTED
-                ? "Research the Event Manager submits appears here. Try another period, category or search."
+                ? "Accepted research appears here: the Event Manager's once you verify it, and your own once you record it under My research. Try another period, category or search."
                 : view === "submitted"
-                  ? "No teacher is waiting for your review. Records teachers submit themselves appear here."
+                  ? "Nothing is waiting for your review. Records the Event Manager or teachers submit appear here."
                   : "Try another period, category or search."}
             </p>
           </div>
@@ -419,7 +425,12 @@ export default function Research() {
                   key={record.id}
                   record={record}
                   category={byKey[record.category]}
-                  to={`/dean/research/${record.id}`}
+                  // The Director's own research opens where they keep it (edit, delete).
+                  to={
+                    profile?.id && record.faculty_id === profile.id && record.created_by === profile.id
+                      ? `${MY_RESEARCH}/${record.id}`
+                      : `/dean/research/${record.id}`
+                  }
                   showFaculty
                   showStatus={view !== SUBMITTED}
                   leading={(
@@ -454,9 +465,9 @@ export default function Research() {
       <Modal
         open={confirmDelete}
         onClose={() => !deleting && setConfirmDelete(false)}
-        eyebrow="Delete research"
-        title={`Delete ${selected.size} research ${selected.size === 1 ? "record" : "records"}?`}
-        subtitle="This permanently deletes the selected records and their evidence files from the Dean’s research portfolio."
+        eyebrow="Remove from your list"
+        title={`Delete ${selected.size} research ${selected.size === 1 ? "record" : "records"} from your list?`}
+        subtitle="They disappear from your research lists, figures and downloads, and cannot be brought back from here. The Event Manager and the teacher keep them as they are. Records still waiting for your verification are skipped: verify, send back or reject them first."
         footer={
           <>
             <button type="button" onClick={() => setConfirmDelete(false)} disabled={deleting} className="btn btn-ghost btn-sm">

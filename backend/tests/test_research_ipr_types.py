@@ -63,10 +63,11 @@ class ResearchIprTypesTests(ResearchFixture, unittest.TestCase):
         for name in (" ", "Other", "x" * 81, "Invalid\x00name"):
             with self.subTest(name=name):
                 self.call("POST", "/research/ipr-types", "manager", 422, json={"name": name})
-        self.call("POST", "/research/ipr-types", "dean", 403, json={"name": "Utility Model"})
         self.assertEqual(self.client.get("/research/ipr-types").status_code, 401)
         self.assertEqual(self.client.post("/research/ipr-types", json={"name": "Utility Model"}).status_code, 401)
         self.assertEqual(self.types.docs, [])
+        # The Director keeps their own research with the same form, so may add one too.
+        self.call("POST", "/research/ipr-types", "dean", 201, json={"name": "Utility Model"})
 
     def test_custom_and_unregistered_legacy_other_records_remain_editable(self):
         self.call("POST", "/research/ipr-types", "manager", 201, json={"name": "Utility Model"})

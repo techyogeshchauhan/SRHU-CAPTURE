@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { apiJson } from "../../services/api";
 import { useOriginState } from "../../hooks/useOriginState";
 import { fetchCurrentUser, signOut } from "../../services/auth";
-import { canTeacherEditEvent, getRefusalReason } from "../../utils/constants";
+import { canTeacherDeleteEvent, canTeacherEditEvent, getRefusalReason } from "../../utils/constants";
 import { formatDateRange, formatTime12h } from "../../utils/dates";
 import { getEventDepartmentName, readEventFields } from "../../utils/eventFields";
 import { buildTimeline } from "../../utils/eventHistory";
@@ -286,12 +286,12 @@ function EventDetails() {
       entry.action === "changes_requested"
   );
 
-  // The same window the API enforces (TEACHER_EDITABLE_STATUSES) and My Events
-  // already used. The hand-written list this replaces left out under_review
-  // and revoked, hiding Delete on events the server would have deleted.
-  const canDelete = canTeacherEditEvent(event);
-  const refusalReason = getRefusalReason(event);
   const isEventManager = panel.role === "event_manager";
+  // The window the API enforces: a teacher deletes drafts and refused events
+  // (TEACHER_DELETABLE_STATUSES), not one waiting for the Director; an Event
+  // Manager keeps the wider editable window for their own events.
+  const canDelete = isEventManager ? canTeacherEditEvent(event) : canTeacherDeleteEvent(event);
+  const refusalReason = getRefusalReason(event);
 
   const facts = [
     {
@@ -403,7 +403,8 @@ function EventDetails() {
               </button>
             )}
 
-            {isRefusedStatus(event.status) && (
+            {/* Not on an event the Director archived: it is out of the owner's hands. */}
+            {isRefusedStatus(event.status) && canTeacherEditEvent(event) && (
               <Link
                 to={`${panel.base}/create-event?editEventId=${event.id}`}
                 state={originState}
@@ -469,7 +470,7 @@ function EventDetails() {
               style={{ color: trackOf("approved") }}
             />
             <div className="min-w-0">
-              <h2 className="h3 text-base text-ink">Approved by the Dean</h2>
+              <h2 className="h3 text-base text-ink">Approved by the Director</h2>
               <p className="prose-muted mt-0.5 text-sm">
                 {approval.actor_name ? `${approval.actor_name} approved` : "Approved"} this
                 event on {formatTimestamp(approval.created_at)}.
@@ -487,7 +488,7 @@ function EventDetails() {
           <h2 className="h3 mt-1 text-ink">Event progress &amp; updates</h2>
           <p className="prose-muted mt-0.5 text-xs">
             Where this event stands, every step it has been through, and everything
-            the Dean has said about it.
+            the Director has said about it.
           </p>
 
           <div className={isEventManager ? "mt-4" : "mt-7"}>
@@ -529,7 +530,7 @@ function EventDetails() {
                 <h2 className="h3 text-base text-ink">
                   {event.status === "revoked"
                     ? "Why the approval was withdrawn"
-                    : "Reviewer / Dean Remarks"}
+                    : "Reviewer / Director Remarks"}
                 </h2>
               </div>
 

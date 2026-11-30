@@ -52,6 +52,8 @@ There are four roles, stored in `users.role`. Each person holds exactly one. The
 | **Dean** | `dean` | Created by the Super Admin with a temporary password, or a teacher promoted by a Dean | `/dean/dashboard` | Reviews events, verifies research, manages teacher accounts, generates reports, browses the gallery |
 | **Super Admin** | `superadmin` | `scripts/create_superadmin.py` | `/superadmin/dashboard` | Manages accounts, upload limits, the audit log and the system-wide event list |
 
+**Shown as "Director" (Nov 2026).** The Dean was promoted to Director, so every user-facing text says **Director**: the UI, API messages, notifications, emails and PDF/Excel reports. Only the display text changed. The role key, routes (`/dean/...`), API, code names and the rest of this document still say `dean` / Dean. The frontend label is `ROLE_LABEL.dean` in `roles.js`, and the backend's is `ROLE_DISPLAY_NAMES` in `app/utils/auth.py`. "Dean" stays as a free-text *designation* option for teacher profiles (`utils/designations.js`).
+
 Frontend role colours and labels are in `frontend/src/components/common/roles.js`. Route guarding is done by `ProtectedRoute` (`allowedRoles`) on the client and by `require_role` / `dean_dep` / `superadmin_dep` on the server.
 
 ---
@@ -72,7 +74,8 @@ Frontend role colours and labels are in `frontend/src/components/common/roles.js
 
 - **Statuses** (`backend/app/models/documents.py`): `draft · submitted · pending · under_review · approved · in_progress · completed · published · rejected · revoked`. Event Manager events can also carry the legacy `recorded` status.
 - The status sets that drive behaviour:
-  - `TEACHER_EDITABLE_STATUSES`: the teacher may still edit or delete the event.
+  - `TEACHER_EDITABLE_STATUSES`: the teacher may still edit the event, unless the Dean has archived it.
+  - `TEACHER_DELETABLE_STATUSES`: the teacher may delete the event: draft, rejected or revoked only. Not while it waits for the Dean, and not once approved or archived.
   - `APPROVED_STAGES` (`approved, published, in_progress, completed`): gates reports and revocation.
   - `DEAN_PROGRESS_STAGES` (`approved, completed`): the delivery stages. `in_progress` is legacy.
 - **Reject ≠ revoke.** *Reject* means the event was never approved. It is only possible from a reviewable status and writes `rejection_reason`. *Revoke* withdraws an existing approval. It is only possible from an approved stage and writes `revocation_reason` and `revoked_at`. Do not merge the two.
@@ -87,6 +90,7 @@ The Event Manager uses **the same screens as the Teacher** (see `PanelProvider` 
 
 - Events live in their own collections (`managed_events`, `managed_event_media`, `managed_event_documents`) and API (`/event-manager/...`).
 - Events still go through Dean approval: draft → pending → Dean decision. The Dean sees them alongside teacher events, can filter by source, and can review, archive or delete them.
+- **The Dean's delete (events and research, Nov 2026) removes the item from the Dean's side only.** It sets `dean_removed_at`, and every Dean list, count, gallery, report, export and figure leaves it out. The teacher or Event Manager keeps it unchanged and is not notified. An item still waiting for the Dean's decision (pending / submitted) cannot be deleted: the Dean decides it first. If the item is submitted again later, `dean_removed_at` is cleared and it comes back to the Dean. The superadmin still sees these items, and the superadmin's delete is still permanent. There is no "undo" for the Dean.
 - **Event Managers generate PDF reports themselves.** Teachers cannot. Every event created now carries a server-set `report_approval_required: true`, so a report is available only in an approved stage. Older approved or `recorded` events keep their report access. The full contract is in `docs/EVENT_MANAGER_REPORT_APPROVAL.md`.
 - An Event Manager event can have **multiple organizers**, picked from the coordinator directory or added as guests. They are stored as an `organizers` array plus a `; `-joined `organizer` string. See `EVENT_ORGANIZERS_CHANGES.md`.
 - An Event Manager can **rename or delete custom event types**. When a type is deleted, its events are moved to a chosen destination type in one MongoDB transaction, which needs a replica set. See `docs/EVENT_TYPE_MANAGEMENT.md`.
@@ -102,12 +106,13 @@ The Event Manager uses **the same screens as the Teacher** (see `PanelProvider` 
 
 - **Verification** (draft/submitted/verified...) and **outcome** (for example a patent's filed → published → granted) are separate fields and must never be merged.
 - A record belongs to a faculty member (`faculty_id`) and remembers who entered it (`created_by`).
-- **What an Event Manager submits is recorded immediately as `verified`**, with `verified_by.role == "event_manager"`. The Dean has no decision to make on it. The same goes for any record the Event Manager has *handled*: entered it, edited it, added evidence or acted on it (`handled_by_manager`). At startup, `_settle_manager_research()` records any older Event Manager submissions still waiting for the Dean.
-- **Only a teacher's own, untouched submission goes to the Dean** for a decision.
-- **Current product decision (Oct 2026): no verification step in the Dean's UI for now.** The Dean's Research page lists only Event Manager records (`status=event_manager`) and shows no verification status. The decision screen still exists on the record page, so a teacher's submission can be decided by following its notification link. See §16.
+- **Every submission waits for the Dean (Nov 2026)**, whether the Event Manager or a teacher submits it, as the Event Manager's events do. A record counts as accepted only once the Dean verifies it, and any change to a verified record (by anyone) sends it back as `reverification`.
+- Records the Event Manager recorded **before** that change stay `verified` with `verified_by.role == "event_manager"` (`recorded_by_manager`, chip "Recorded"). The Dean cannot withdraw them, and the Event Manager can still delete them. A change to one sends it to the Dean like any verified record.
+- The Dean's Research page tabs: **Research records** (default, key `event_manager`: verified records the Event Manager entered, the older recorded ones, and the Director's own research; the page's figures and Faculty-wise view count these), **Awaiting verification** (everyone's submissions), **Verified (teachers)**, **Sent back**, **Rejected**. Decisions are made on the record page.
+- **The Director's own research (Nov 2026).** Under Research → **My research** (`/dean/my/research`, `DIRECTOR_RESEARCH_PANEL`), the Director keeps their own records with the same pages and categories as a teacher, on the author routes (`/research/records`, where `_author` marks the request `as_author`). There is no one above the Director, so a submission is **accepted at once** (`_accept_own`: `verified`, `verified_by.role == "dean"`), and their changes keep it accepted. The Director's accepted research is in Research records, the figures and Faculty-wise. The Event Manager's register leaves it out.
 - When an Event Manager deletes a non-draft record, it is only hidden from the Event Manager (`manager_removed_at`) and stays visible to the Dean. Drafts are deleted for good.
 - A teacher can **flag** a record an Event Manager entered for them as wrong. Whoever entered it is notified.
-- Deletion is only allowed from `draft` or `rejected`. The Dean can also delete records.
+- Deletion is only allowed from `draft` or `rejected`. The Dean's delete only takes a record off the Dean's side (`dean_removed_at`); see "The Dean's delete" below.
 - **Categories** (`backend/app/services/research_categories.py`) are served to the forms by `GET /research/categories`. The frontend never keeps its own copy.
 
   | Key | Label | Outcomes |
@@ -135,7 +140,7 @@ The Event Manager uses **the same screens as the Teacher** (see `PanelProvider` 
 | **Drafts** | Saved in the browser (`utils/draftStorage.js`) and/or on the server (`save_as_draft`). Bulk submit and bulk delete. |
 | **My Events** | Filterable, paginated list. Edit or withdraw while editable. Resubmit after rejection, revocation or a change request. Duplicate an event into a new draft. |
 | **Event Details** | All fields, media gallery with lightbox, documents, progress timeline showing the Dean's remarks, and report-photo selection (choose which photos appear in the PDF). |
-| **Research** | Own portfolio: create or edit records (with "Fill from DOI" lookup and a duplicate warning), attach evidence files, submit to the Dean, see the Dean's decision and history, export their register to Excel, download their research CV (PDF). |
+| **Research** | Own portfolio: create or edit records (with "Fill from DOI" lookup and a duplicate warning), name the other SRHU teachers who worked on it (`co_faculty_ids`, searched with `GET /research/faculty`) and, for a journal or conference paper, each author's authorship (`authorship_by_faculty`), as the Event Manager does. Only the Event Manager adds a teacher who has no account ("Add a new faculty member"). A co-authored record shows, read-only, in each co-author's research. Attach evidence files, submit to the Dean, see the Dean's decision and history, export their register to Excel, download their research CV (PDF). |
 | **Notifications** | Bell with unread count. Read, read all, clear. Emails are also sent for Dean decisions. |
 
 ### 4.2 Event Manager
@@ -147,7 +152,7 @@ Everything the Teacher panel offers for events (same UI), plus:
 | **Reports** | "Download Report" on the dashboard, My Events and Event Details. Opens the **Report Customization** modal (see 5.4), then generates a PDF. Multiple events can be selected for a **consolidated report**. Disabled (not hidden) for ineligible events. |
 | **Organizers** | Multi-select organizer chips (up to 20). |
 | **Event types** | "Manage" next to the type picker: rename or delete types they created (built-in types are protected), with usage counts and a mandatory destination type when deleting. |
-| **Research** | Sees and maintains **every** teacher's records. Can add a faculty member (which creates and invites a teacher account), bulk-record drafts, bulk-delete, and filter by category (`/event_manager/research/category/:category`). Records are verified as soon as they are submitted. |
+| **Research** | Sees and maintains **every** teacher's records. Can add a faculty member (which creates and invites a teacher account), bulk-submit drafts to the Dean, bulk-delete, and filter by category (`/event_manager/research/category/:category`). Submissions wait for the Dean's verification. |
 
 ### 4.3 Dean
 
@@ -156,7 +161,7 @@ Everything the Teacher panel offers for events (same UI), plus:
 | **First login** | A Dean created with a temporary password (`must_change_password`) is sent straight to the profile page to set a new one. |
 | **Dashboard** | KPI cards, "Programs by type" chart, a **review queue** tab (pending events, with inline approve/reject). |
 | **All Events** | Teacher and Event Manager events together, with source shown and filterable. Status tabs with server-side counts, search, event type, date range, pagination, select-all across pages (`/dean/events/ids`). Bulk archive and bulk delete. Row and bulk report downloads. |
-| **Event Details** | Approve (with remarks), reject (with reason), revoke (with reason), request changes, move to *completed*, archive or restore, permanent delete, edit the social-media link, view uploaded documents, generate or download the report (customizable). |
+| **Event Details** | Approve (with remarks), reject (with reason), revoke (with reason), request changes, move to *completed*, archive or restore, delete (from the Dean's side only), edit the social-media link, view uploaded documents, generate or download the report (customizable). |
 | **Archive** | The archived events, with restore. |
 | **Gallery** | Photo and video albums, one per event, newest first. Period filter, Photos/Videos filter, album dialog with zoom, filmstrip and download. |
 | **Research** | The records the Event Manager has submitted, with no verification status. Five clickable KPI cards (`/dean/research/overview`), category pages (`/dean/research/category/:category`), a research-date period filter plus a custom date range, and search and filters. Record details with evidence. Delete (single or bulk). Download any faculty member's research CV. The record page also has a decision box (**verify / request changes / reject / unverify**) for a teacher's own submission, reached from its notification. A Dean cannot decide on their own record. |
@@ -206,7 +211,7 @@ Everything the Teacher panel offers for events (same UI), plus:
 
 ### 5.3 Notifications and email
 
-- **In-app:** the `notifications` collection, per user, shown in the bell (`NotificationBell.jsx`). Notifications expire through a TTL index on `expires_at`. Types cover event decisions (`approved`, `rejected`, `revoked`, `needs_changes`, `progress`), the Dean's queue (`submitted`, `resubmitted`), and research (`research_verified`, `research_changes`, `research_flagged`, `research_reminder`, ...).
+- **In-app:** the `notifications` collection, per user, shown in the bell (`NotificationBell.jsx`). Notifications expire through a TTL index on `expires_at`. Types cover event decisions (`approved`, `rejected`, `revoked`, `needs_changes`, `progress`), the Dean's queue (`submitted`, `resubmitted`), and research (`research_verified`, `research_changes`, `research_flagged`, `research_reminder`, ...). Research notifications carry `data.research_id`, and the bell opens that record (`/<panel>/research/<id>`). The bell no longer creates event-day "reminder" notifications: events are recorded after they happen, so such a reminder could only describe a past event. Reminders created earlier are still listed.
 - **Email** (`app/services/email_service.py`, SMTP): verification, password reset, invitations (teacher and Event Manager), Dean/teacher credentials, event status changes, research status changes, and a notice when someone tries to register with an address that already exists.
 - `EMAIL_DELIVERY_ENABLED=false` writes every message to `EMAIL_OUTBOX_DIR` as `.eml` files instead of sending it. Use this for development; those files contain live links.
 
@@ -473,7 +478,6 @@ All in `backend/scripts/`:
 | `migrate_admin_to_superadmin.py` | One-time role rename (idempotent) |
 | `migrate_in_progress_to_approved.py` | Move legacy `in_progress` events to `approved` |
 | `repair_imported_teacher_names.py` | Fix names from older roster imports |
-| `record_event_manager_research.py` | Mark Event Manager research submissions as recorded (also done at startup) |
 | `configure_r2.py` | R2 bucket CORS and lifecycle rules (dry run unless `--apply`) |
 | `sweep_upload_sessions.py` | Clean up abandoned direct uploads (the API also does this itself) |
 | `smtp_diagnostic.py` | Check SMTP reachability and credentials |
@@ -503,7 +507,7 @@ These are the rules that past bugs came from. Each one is expanded in `.claude/s
 
 Found while writing this document. Worth checking before building on these areas:
 
-1. **Teacher research submissions have no list on the Dean's side.** The Dean's Research page shows only Event Manager records (an intentional "no verification for now" decision). A teacher's own submission sits in `submitted` and can only be opened from the Dean's notification. The teacher module was left to be "handled later". Decide this before extending the research workflow.
+1. **Research recorded before Nov 2026 was never verified by the Dean.** Event Manager records recorded directly (`verified_by.role == "event_manager"`) stay accepted. If the Dean should check them too, they need a one-off move back to `submitted`.
 2. **Research Analytics, Showcases and the NAAC export have no route in the UI.** The backend endpoints exist and are tested, and so do the pages (`pages/{dean,teacher}/ResearchAnalytics.jsx`, `ResearchShowcase(s).jsx`) and `components/research/ResearchAnalytics.jsx` / `ShowcaseView.jsx`. But `App.jsx` registers no routes for them: `/dean/research/analytics` and `/event_manager/research/analytics` redirect to the Research list, and `ResearchNav` only shows "Records". The NAAC export button lives in the unrouted analytics component, so it is unreachable as well. Either wire them up or remove them.
 3. **Research spreadsheet import** (`/research/import*`) has backend support, but its UI route redirects away.
 4. **`POST /dean/research/bulk-verify`** and **`GET /dean/research/summary`** have no frontend callers.

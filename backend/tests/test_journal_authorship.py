@@ -18,7 +18,7 @@ class JournalAuthorshipTest(ResearchFixture, unittest.TestCase):
             **overrides,
         )
 
-    def test_roles_persist_across_save_read_edit_and_record(self):
+    def test_roles_persist_across_save_read_edit_and_verify(self):
         owner, other = str(TEACHER_ID), str(OTHER_TEACHER_ID)
         roles = {owner: "Corresponding author", other: "Co-author"}
         paper = self.paper(authorship_by_faculty=roles)
@@ -28,8 +28,9 @@ class JournalAuthorshipTest(ResearchFixture, unittest.TestCase):
         roles[other] = "Corresponding author"
         edited = self.call("PATCH", path, "manager", json={"authorship_by_faculty": roles})["record"]
         self.assertEqual(edited["authorship_by_faculty"], roles)
-        recorded = self.call("POST", path + "/submit", "manager")["record"]
-        self.assertEqual(recorded["verified_snapshot"]["authorship_by_faculty"], roles)
+        self.call("POST", path + "/submit", "manager")
+        verified = self.call("PATCH", f"/dean/research/records/{paper['id']}/verify", "dean")["record"]
+        self.assertEqual(verified["verified_snapshot"]["authorship_by_faculty"], roles)
 
     def test_draft_allows_missing_role_but_submit_requires_every_author(self):
         paper = self.paper(authorship_by_faculty={str(OTHER_TEACHER_ID): ""})
@@ -52,13 +53,29 @@ class JournalAuthorshipTest(ResearchFixture, unittest.TestCase):
             "authorship_by_faculty": {str(TEACHER_ID): "Co-author"},
         })
 
-    def test_teachers_cannot_assign_other_roles_but_owner_role_stays_in_sync(self):
+    def test_the_records_teacher_assigns_every_authors_role_and_the_owner_role_stays_in_sync(self):
         owner, other = str(TEACHER_ID), str(OTHER_TEACHER_ID)
         paper = self.paper(authorship_by_faculty={owner: "Corresponding author", other: "Co-author"})
         path = f"/research/records/{paper['id']}"
-        self.call("PATCH", path, "teacher", 403, json={"authorship_by_faculty": {other: "Corresponding author"}})
+        # The teacher the record belongs to sets each author's authorship, as the Event Manager does.
+        roles = {owner: "Corresponding author", other: "Corresponding author"}
+        self.assertEqual(self.call("PATCH", path, "teacher", json={"authorship_by_faculty": roles})["record"]["authorship_by_faculty"], roles)
+        # A co-author cannot change it.
+        self.call("PATCH", path, "other-teacher", 404, json={"authorship_by_faculty": {other: "Co-author"}})
         updated = self.call("PATCH", path, "teacher", json={"details": {**paper["details"], "author_position": "Co-author"}})["record"]
-        self.assertEqual(updated["authorship_by_faculty"], {owner: "Co-author", other: "Co-author"})
+        self.assertEqual(updated["authorship_by_faculty"], {owner: "Co-author", other: "Corresponding author"})
+
+    def test_a_teacher_names_co_authors_with_their_roles_on_a_new_paper(self):
+        owner, other = str(TEACHER_ID), str(OTHER_TEACHER_ID)
+        details = {**self.details, "author_position": "First author / Corresponding author"}
+        roles = {owner: "First author / Corresponding author", other: "Co-author"}
+        paper = self.call("POST", "/research/records", "teacher", 201, json={
+            "category": self.category, "title": "Joint paper", "record_date": "2026-03-10",
+            "outcome_status": self.outcome, "details": details,
+            "co_faculty_ids": [other], "authorship_by_faculty": roles,
+        })["record"]
+        self.assertEqual((paper["faculty_id"], paper["co_faculty_ids"]), (owner, [other]))
+        self.assertEqual(paper["authorship_by_faculty"], roles)
 
     def test_legacy_records_keep_existing_behavior(self):
         paper = self.paper()

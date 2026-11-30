@@ -112,7 +112,7 @@ def _check_records(record_ids: list[str], user: dict) -> list[str]:
         if row.get("verification_status") != "verified":
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Only verified records can be presented to the Dean.",
+                detail="Only verified records can be presented to the Director.",
             )
         if core.get_category(row.get("category")) is None:
             raise HTTPException(
@@ -218,7 +218,7 @@ def send_showcase(showcase_id: str, request: Request, authorization: str | None 
     if not verified:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Add at least one verified record before sending the showcase to the Dean.",
+            detail="Add at least one verified record before sending the showcase to the Director.",
         )
     again = showcase.get("status") == "sent"
     now = utc_now()
@@ -251,7 +251,7 @@ def send_showcase(showcase_id: str, request: Request, authorization: str | None 
     fresh = research_showcases.find_one({"_id": showcase["_id"]})
     return {
         "success": True,
-        "message": "Sent to the Dean again" if again else "Sent to the Dean",
+        "message": "Sent to the Director again" if again else "Sent to the Director",
         "showcase": _full(request, fresh, user, verified_only=False),
     }
 

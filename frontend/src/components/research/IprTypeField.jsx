@@ -66,7 +66,7 @@ export default function IprTypeField({ field, details, missing, otherMissing, on
           Add Category
         </button>
       </div>
-      {missing && <p className="field-error">Needed before it can go to the Dean.</p>}
+      {missing && <p className="field-error">Needed before it can be submitted.</p>}
       {readError && (
         <p className="field-error">
           Custom IPR types could not be loaded.{" "}

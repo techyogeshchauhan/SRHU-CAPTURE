@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import Modal from "../../components/teacher/Modal";
 import PageHero from "../../components/teacher/PageHero";
-import TeacherShell from "../../components/teacher/TeacherShell";
+import ResearchShell from "../../components/research/ResearchShell";
 import { usePanel } from "../../components/teacher/panel";
 import { trackOf } from "../../components/teacher/status";
 import {
@@ -38,8 +38,9 @@ const when = (iso) => {
 
 /**
  * One research record, for whoever may author it: the Event Manager (any
- * teacher's) or the teacher it belongs to. Evidence is attached here, and the
- * record is sent to the Dean from here.
+ * teacher's), the teacher it belongs to, or the Director (their own). The
+ * record is sent to the Director from here -- or, the Director's own,
+ * recorded at once.
  */
 export default function ResearchDetails() {
   const { recordId } = useParams();
@@ -47,15 +48,17 @@ export default function ResearchDetails() {
   const location = useLocation();
   const panel = usePanel();
   const manager = panel.role === "event_manager";
-  // The Event Manager's pages use the Dean's spacing (16px between blocks).
-  const sectionGap = manager ? "mt-4" : "mt-6";
+  const director = panel.role === "dean";
+  // The Event Manager's and Director's pages use the Director's spacing (16px between blocks).
+  const compact = manager || director;
+  const sectionGap = compact ? "mt-4" : "mt-6";
   const { profile, logout } = useShellProfile();
   const { byKey } = useResearchCategories();
 
   const [record, setRecord] = useState(null);
   const [loadError, setLoadError] = useState("");
-  // What the form just did (saved, recorded, submitted), and a submission
-  // it could not make.
+  // What the form just did (saved, submitted), and a submission it could
+  // not make.
   const [notice, setNotice] = useState(location.state?.notice || (location.state?.created ? "created" : ""));
   const [actionError, setActionError] = useState(location.state?.submitError || "");
   const [submitting, setSubmitting] = useState(false);
@@ -98,7 +101,7 @@ export default function ResearchDetails() {
     try {
       const body = await submitResearch(recordId);
       setRecord(body.record);
-      setNotice(body.record?.recorded_by_manager ? "recorded" : "submitted");
+      setNotice(director ? "recorded" : "submitted");
     } catch (err) {
       setActionError(err?.message || "The record could not be submitted.");
     } finally {
@@ -137,27 +140,27 @@ export default function ResearchDetails() {
   const dropEvidence = async (entry) => {
     const body = await removeEvidence(recordId, entry.id);
     setRecord(body.record);
-    if (state === "verified") setNotice("reverification");
+    if (state === "verified" && !director) setNotice("reverification");
   };
 
   const NOTICES = {
-    created: manager
-      ? "Saved as a draft. Attach the evidence below, then record it."
-      : "Saved as a draft. Attach the evidence below, then send it to the Dean for verification.",
-    submitted: "Sent to the Dean for verification. You will be notified of the decision.",
-    recorded: "Recorded in the research portfolio. Event Manager submissions do not need Dean verification.",
+    created: director
+      ? "Saved as a draft. Record it below when it is ready."
+      : "Saved as a draft. Send it to the Director for verification below.",
+    submitted: "Sent to the Director for verification. You will be notified of the decision.",
+    recorded: "Recorded in the research portfolio.",
     flagged: "Correction sent to the Event Manager who entered this record.",
-    reverification: "The record changed after verification, so it has gone back to the Dean.",
+    reverification: "The record changed after verification, so it has gone back to the Director.",
     saved: "Changes saved.",
   };
 
   return (
-    <TeacherShell active="research" profile={profile} onLogout={logout}>
-      <div className={`mx-auto w-full max-w-wrap px-5 sm:px-8 ${manager ? "py-6" : "py-8"}`}>
+    <ResearchShell active="research" profile={profile} onLogout={logout}>
+      <div className={`mx-auto w-full max-w-wrap px-5 sm:px-8 ${compact ? "py-6" : "py-8"}`}>
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <Link to={`${panel.base}/research`} className={`btn btn-ghost ${manager ? "btn-xs" : "btn-sm"}`}>
+          <Link to={`${panel.base}/research`} className={`btn btn-ghost ${compact ? "btn-xs" : "btn-sm"}`}>
             <IconArrowLeft />
-            Back to research
+            {director ? "Back to my research" : "Back to research"}
           </Link>
 
           {record && (
@@ -221,7 +224,7 @@ export default function ResearchDetails() {
                 manager
                   ? authorNames(record) || "Unknown teacher"
                   : perms.co_author
-                    ? `Co-authored with ${authorNames(record)} · only the Event Manager can change it`
+                    ? `Co-authored with ${authorNames(record)} · only ${record.faculty?.name || "its own teacher"} or the Event Manager can change it`
                     : record.co_faculty?.length
                       ? `With ${record.co_faculty.map((person) => person.name).join(", ")}`
                       : record.created_by !== record.faculty_id && record.created_by_name
@@ -230,9 +233,7 @@ export default function ResearchDetails() {
               }
               actions={
                 <div className="flex flex-wrap gap-2">
-                  {(!manager || record.recorded_by_manager) && (
-                    <VerificationChip status={state} recorded={record.recorded_by_manager} size="md" />
-                  )}
+                  <VerificationChip status={state} recorded={record.recorded_by_manager} size="md" />
                   <OutcomeChip category={category} outcome={record.outcome_status} size="md" />
                 </div>
               }
@@ -254,7 +255,7 @@ export default function ResearchDetails() {
                 <IconAlertTriangle className="mt-0.5 h-5 w-5 shrink-0" style={{ color: trackOf(state === "rejected" ? "rejected" : "under_review") }} />
                 <div className="min-w-0">
                   <h2 className="h3 text-base text-ink">
-                    {state === "rejected" ? "Rejected by the Dean" : "The Dean asked for changes"}
+                    {state === "rejected" ? "Rejected by the Director" : "The Director asked for changes"}
                   </h2>
                   <p className="mt-1 whitespace-pre-line text-sm text-ink">{record.dean_remarks}</p>
                   <p className="prose-muted mt-1 text-xs">Fix the record, then resubmit it below.</p>
@@ -271,18 +272,26 @@ export default function ResearchDetails() {
               >
                 <IconCheckCircle className="mt-0.5 h-5 w-5 shrink-0" style={{ color: trackOf("approved") }} />
                 <div className="min-w-0">
-                  {record.recorded_by_manager ? (
+                  {director && record.verified_by?.role === "dean" ? (
+                    <>
+                      <h2 className="h3 text-base text-ink">Recorded in the research portfolio</h2>
+                      <p className="prose-muted mt-0.5 text-sm">
+                        You recorded this{record.verified_at ? ` on ${when(record.verified_at)}` : ""}. It is in the
+                        research records and their figures; your changes are saved straight to it.
+                      </p>
+                    </>
+                  ) : record.recorded_by_manager ? (
                     <>
                       <h2 className="h3 text-base text-ink">Recorded by the Event Manager</h2>
                       <p className="prose-muted mt-0.5 text-sm">
                         {record.verified_by?.name ? `${record.verified_by.name} recorded` : "Recorded"} this record
-                        {record.verified_at ? ` on ${when(record.verified_at)}` : ""}. Event Manager submissions do not
-                        need the Dean's verification.
+                        {record.verified_at ? ` on ${when(record.verified_at)}` : ""}, before Event Manager submissions
+                        needed the Director's verification. A change now sends it to the Director.
                       </p>
                     </>
                   ) : (
                     <>
-                      <h2 className="h3 text-base text-ink">Verified by the Dean</h2>
+                      <h2 className="h3 text-base text-ink">Verified by the Director</h2>
                       <p className="prose-muted mt-0.5 text-sm">
                         {record.verified_by?.name ? `${record.verified_by.name} verified` : "Verified"} this record
                         {record.verified_at ? ` on ${when(record.verified_at)}` : ""}.
@@ -300,17 +309,17 @@ export default function ResearchDetails() {
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="min-w-0 flex-1 basis-72">
                     <h2 className="h3 text-base text-ink">
-                      {manager
+                      {director
                         ? "Ready to record it?"
                         : state === "draft"
-                          ? "Ready to send to the Dean?"
+                          ? "Ready to send to the Director?"
                           : "Resubmit for verification"}
                     </h2>
                     {missing.length === 0 ? (
                       <p className="prose-muted mt-1 text-sm">
-                        {manager
-                          ? "Everything is here. Recording adds it to the portfolio straight away — no Dean verification."
-                          : "Everything the Dean needs is here."}
+                        {director
+                          ? "Everything is here. Recording adds it to the research records straight away."
+                          : "Everything the Director needs is here."}
                       </p>
                     ) : (
                       <ul className="mt-2 list-none space-y-1 p-0 text-sm text-ink">
@@ -339,7 +348,7 @@ export default function ResearchDetails() {
                       className="btn btn-primary btn-sm"
                     >
                       {submitting ? <span className="spin h-4 w-4" /> : <IconSave />}
-                      {manager ? "Record" : state === "draft" ? "Submit for verification" : "Resubmit"}
+                      {director ? "Record" : state === "draft" ? "Submit for verification" : "Resubmit"}
                     </button>
                   </div>
                 </div>
@@ -356,7 +365,7 @@ export default function ResearchDetails() {
               </p>
             )}
 
-            <div className={`${sectionGap} ${manager ? "space-y-4" : "space-y-6"}`}>
+            <div className={`${sectionGap} ${compact ? "space-y-4" : "space-y-6"}`}>
               <div className="min-w-0 space-y-6">
                 {/* The record's activity sits under its details, one merged
                     line per sitting, rather than in a card of its own. */}
@@ -380,7 +389,7 @@ export default function ResearchDetails() {
                     <h2 className="h3 text-base text-ink">Evidence</h2>
                     <p className="prose-muted mt-0.5 text-xs">
                       Files attached to this record earlier.
-                      {state === "verified" && !manager && " Removing one sends the record back for verification."}
+                      {state === "verified" && !director && " Removing one sends the record back for verification."}
                     </p>
                     <div className="mt-4">
                       <EvidencePanel evidence={record.evidence} onRemove={dropEvidence} />
@@ -400,7 +409,7 @@ export default function ResearchDetails() {
         title="Delete this record?"
         subtitle={
           manager && record?.verification_status !== "draft"
-            ? "It is removed from your list. It has been submitted, so it stays on the Dean's side, with its evidence."
+            ? "It is removed from your list. It has been submitted, so it stays on the Director's side, with its evidence."
             : "The record and its evidence files are removed for good."
         }
         footer={
@@ -455,6 +464,6 @@ export default function ResearchDetails() {
           {flagError && <p className="field-error">{flagError}</p>}
         </div>
       </Modal>
-    </TeacherShell>
+    </ResearchShell>
   );
 }

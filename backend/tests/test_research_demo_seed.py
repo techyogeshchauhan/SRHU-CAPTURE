@@ -53,8 +53,8 @@ class DemoBatchTests(unittest.TestCase):
         manager = [r for r in self.records if (r.get("verified_by") or {}).get("role") == "event_manager"]
         dean = [r for r in self.records if r["verification_status"] == "verified" and r not in manager]
         self.assertTrue(manager and dean)
-        # The Dean's queue holds only teacher submissions: an Event Manager's
-        # would be recorded at startup (record_waiting_manager_submissions).
+        # The seed's queue holds only teacher submissions: its Event Manager
+        # research is stored as recorded before the Dean verified every submission.
         for record in self.records:
             if record["verification_status"] == "submitted":
                 self.assertEqual(record["history"][-1]["actor_role"], "teacher")

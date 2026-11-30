@@ -274,12 +274,12 @@ export const PROGRESS_STAGES = [
   {
     key: "pending",
     label: "Pending Review",
-    description: "Awaiting the Dean's approval decision.",
+    description: "Awaiting the Director's approval decision.",
   },
   {
     key: "approved",
     label: "Approved",
-    description: "The Dean approved this event. It can now go ahead.",
+    description: "The Director approved this event. It can now go ahead.",
   },
   {
     key: "completed",
@@ -291,13 +291,13 @@ export const PROGRESS_STAGES = [
 export const REJECTED_STAGE = {
   key: "rejected",
   label: "Rejected",
-  description: "The Dean rejected this event. See the reason below.",
+  description: "The Director rejected this event. See the reason below.",
 };
 
 export const REVOKED_STAGE = {
   key: "revoked",
   label: "Revoked",
-  description: "The Dean withdrew the approval. See the reason below.",
+  description: "The Director withdrew the approval. See the reason below.",
 };
 
 /** Index of the stage an event has reached along the happy path. */
@@ -420,6 +420,23 @@ export function canTeacherEditEvent(event) {
   return TEACHER_EDITABLE_STATUSES.includes(status);
 }
 
+// A teacher may delete a draft or a refused event -- not one waiting for the
+// Director (who would lose it without being told), nor an approved or archived
+// one. Mirrors TEACHER_DELETABLE_STATUSES in backend/app/models/documents.py.
+export const TEACHER_DELETABLE_STATUSES = ["draft", "rejected", "revoked"];
+
+export function canTeacherDeleteEvent(event) {
+  if (event && typeof event === "object" && event.archived_at) {
+    return false;
+  }
+  const status = normalizeStatus(typeof event === "string" ? event : event?.status);
+  // A local draft has no DB row yet and can always be deleted.
+  if (!status) {
+    return true;
+  }
+  return TEACHER_DELETABLE_STATUSES.includes(status);
+}
+
 /** Why editing is unavailable, for a tooltip / helper line. */
 export function getEditLockReason(event) {
   if (canTeacherEditEvent(event)) {
@@ -427,7 +444,7 @@ export function getEditLockReason(event) {
   }
 
   if (event?.archived_at) {
-    return "The Dean has archived this event, so it can no longer be edited.";
+    return "The Director has archived this event, so it can no longer be edited.";
   }
 
   return "This event has been approved and can no longer be edited.";

@@ -251,10 +251,10 @@ function EventDetails() {
       setDeleteConfirmOpen(false);
       navigate(archived ? "/dean/archive" : "/dean/events", {
         replace: true,
-        state: { success: "Event deleted permanently." },
+        state: { success: "Event removed from your list. Its teacher or Event Manager still has it." },
       });
     } catch (err) {
-      handleApiError(err, "Failed to delete event", "Delete event error");
+      handleApiError(err, "Failed to remove event", "Delete event error");
     } finally {
       setDeleting(false);
     }
@@ -578,6 +578,12 @@ function EventDetails() {
   // or deleting, but every decision on it is refused by the server — so the
   // controls that would 404 are replaced by the one action that applies.
   const archived = Boolean(event.archived_at);
+  // Delete takes the event off the Director's view only, and not while it
+  // still waits for a decision.
+  const waitingForDecision = getStatusBucket(event.status) === "pending";
+  const deleteTitle = waitingForDecision
+    ? "Waiting for your decision: approve or reject it first"
+    : "Delete this event from your list (its teacher or Event Manager keeps it)";
   const nextStage = event.owner_id ? null : getNextStage(event.status);
   const previousStage = event.owner_id ? null : getPreviousStage(event.status);
   const isApproved = getStatusBucket(event.status) === "approved";
@@ -715,9 +721,9 @@ function EventDetails() {
                   setDeleteConfirmText("");
                   setDeleteConfirmOpen(true);
                 }}
-                disabled={processing || deleting}
+                disabled={processing || deleting || waitingForDecision}
                 className="btn btn-ghost btn-xs text-err hover:bg-err/10"
-                title="Delete this event permanently"
+                title={deleteTitle}
               >
                 <IconTrash />
                 Delete
@@ -1065,7 +1071,7 @@ function EventDetails() {
                 <div>
                   <p className="eyebrow">{archived ? "Archived" : "Decision"}</p>
                   <h2 className="h3 text-ink">
-                    {archived ? "This event is archived" : "Dean decision"}
+                    {archived ? "This event is archived" : "Director decision"}
                   </h2>
                 </div>
               </div>
@@ -1092,11 +1098,12 @@ function EventDetails() {
                       setDeleteConfirmText("");
                       setDeleteConfirmOpen(true);
                     }}
-                    disabled={processing || deleting}
+                    disabled={processing || deleting || waitingForDecision}
+                    title={deleteTitle}
                     className="btn btn-danger btn-sm mt-3 w-full"
                   >
                     <IconTrash />
-                    Delete permanently
+                    Delete from my list
                   </button>
                 </>
               )}
@@ -1176,11 +1183,12 @@ function EventDetails() {
                       setDeleteConfirmText("");
                       setDeleteConfirmOpen(true);
                     }}
-                    disabled={processing || deleting}
+                    disabled={processing || deleting || waitingForDecision}
+                    title={deleteTitle}
                     className="btn btn-ghost btn-sm w-full text-err hover:bg-err/10"
                   >
                     <IconTrash />
-                    Delete this event
+                    Delete from my list
                   </button>
                 </div>
               </div>
@@ -1391,7 +1399,7 @@ function EventDetails() {
         )}
       </Modal>
 
-      {/* Permanent Deletion Dialog */}
+      {/* Delete dialog: off the Director's view only, with no undo here */}
       <Modal
         open={deleteConfirmOpen}
         onClose={() => {
@@ -1400,8 +1408,8 @@ function EventDetails() {
             setDeleteConfirmText("");
           }
         }}
-        eyebrow="Permanent Deletion"
-        title="Delete this event permanently?"
+        eyebrow="Remove from your list"
+        title="Delete this event from your list?"
         subtitle={event?.event_name || ""}
         footer={
           <>
@@ -1423,7 +1431,7 @@ function EventDetails() {
               disabled={deleting || deleteConfirmText !== "DELETE"}
             >
               {deleting ? <span className="spin h-3.5 w-3.5" /> : <IconTrash />}
-              Delete permanently
+              Delete from my list
             </button>
           </>
         }
@@ -1440,7 +1448,8 @@ function EventDetails() {
               {event?.event_name || "Untitled Event"}
             </p>
             <p className="prose-muted mt-1 text-xs">
-              This will permanently delete the event, its media files, documents, and generated reports from the system. This action cannot be undone.
+              It disappears from your events, counts, gallery and reports, and cannot be brought back from here.
+              Its teacher or Event Manager keeps it, with its media files, documents and generated reports.
             </p>
           </div>
         </div>

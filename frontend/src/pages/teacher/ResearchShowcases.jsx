@@ -67,7 +67,7 @@ export default function ResearchShowcases() {
           subtitle={
             manager
               ? undefined
-              : "Present your verified research to the Dean as one curated collection, with a short note about it."
+              : "Present your verified research to the Director as one curated collection, with a short note about it."
           }
           actions={
             <button type="button" onClick={() => setCreating(true)} className="btn btn-primary">
@@ -96,7 +96,7 @@ export default function ResearchShowcases() {
             </span>
             <p className="h3 text-ink">No showcases yet</p>
             <p className="prose-muted mt-1 max-w-md text-sm">
-              Pick verified records, add a short narrative, choose the highlights and send it to the Dean. They can open
+              Pick verified records, add a short narrative, choose the highlights and send it to the Director. They can open
               it as a presentation and download it as a PDF.
             </p>
             <button type="button" onClick={() => setCreating(true)} className="btn btn-primary btn-sm mt-5">
@@ -118,7 +118,7 @@ export default function ResearchShowcases() {
                       style={{ "--track": trackOf(showcase.status === "sent" ? "approved" : "draft") }}
                     >
                       <span className="dot dot-sm" />
-                      {showcase.status === "sent" ? "Sent to the Dean" : "Draft"}
+                      {showcase.status === "sent" ? "Sent to the Director" : "Draft"}
                     </span>
                     {showcase.status === "sent" && (showcase.viewed_by || []).length > 0 && (
                       <span className="text-xs text-muted">Seen by {showcase.viewed_by.map((v) => v.name).join(", ")}</span>
@@ -184,7 +184,7 @@ export default function ResearchShowcases() {
               value={form.description}
               maxLength={5000}
               onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-              placeholder="A few lines for the Dean: what this collection shows and why it matters."
+              placeholder="A few lines for the Director: what this collection shows and why it matters."
               className="input"
             />
           </div>

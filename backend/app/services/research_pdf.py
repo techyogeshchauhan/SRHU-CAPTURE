@@ -249,7 +249,7 @@ def build_research_cv(person: dict, records: list[dict]) -> bytes:
         story.append(Paragraph("No research has been verified for this faculty member yet.", styles["body"]))
     story.append(Spacer(1, 6 * mm))
     story.append(Paragraph(
-        "Every entry above was verified by the Dean against its evidence in Campus Capture.", styles["note"]
+        "Every entry above was verified by the Director against its evidence in Campus Capture.", styles["note"]
     ))
     return _document(story, "Research CV", f"Research CV — {person.get('name') or ''}")
 

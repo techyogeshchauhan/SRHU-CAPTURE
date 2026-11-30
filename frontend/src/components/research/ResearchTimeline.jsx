@@ -1,6 +1,6 @@
 import { summariseHistory } from "../../utils/research";
 
-const ROLE_LABEL = { teacher: "Teacher", event_manager: "Event Manager", dean: "Dean" };
+const ROLE_LABEL = { teacher: "Teacher", event_manager: "Event Manager", dean: "Director" };
 
 const dateFmt = { day: "numeric", month: "short", year: "numeric" };
 const timeFmt = { hour: "numeric", minute: "2-digit" };

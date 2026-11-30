@@ -270,8 +270,8 @@ def approval_record(event: dict) -> tuple[str, str]:
     ]
     if approvals:
         latest = approvals[-1]
-        return latest.get("actor_name") or "Dean", format_date(latest.get("created_at"))
-    return "Dean", format_date(event.get("reviewed_at"))
+        return latest.get("actor_name") or "Director", format_date(latest.get("created_at"))
+    return "Director", format_date(event.get("reviewed_at"))
 
 
 def report_reference(event: dict) -> str:
@@ -424,7 +424,7 @@ def _signature_block(styles) -> KeepTogether:
     line = "_" * 34
     # The signatory's full designation, one line each.
     signatory = "<br/>".join(
-        escape(part) for part in ("Dean", REPORT_SCHOOL, REPORT_UNIVERSITY)
+        escape(part) for part in ("Director", REPORT_SCHOOL, REPORT_UNIVERSITY)
     )
     rows = [
         ("Signature:", line),

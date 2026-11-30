@@ -541,7 +541,7 @@ function SuperAdminProfile() {
                 <IconInfo className="mt-px h-3.5 w-3.5 shrink-0" />
                 <span>
                   Email comes from your university account. A mobile number is
-                  recorded for teachers and Deans only.
+                  recorded for teachers and Directors only.
                 </span>
               </p>
             </section>

@@ -99,7 +99,7 @@ function CreateEventManager() {
       active="create-event-manager"
       profile={profile}
       onLogout={handleLogout}
-      railNote="An Event Manager records events and generates their reports directly, without Dean review."
+      railNote="An Event Manager records events and generates their reports directly, without Director review."
     >
       <div className="mx-auto w-full max-w-wrap px-5 py-8 sm:px-8">
         <PageHero
@@ -286,7 +286,7 @@ function CreateEventManager() {
               </div>
               <ul className="prose-muted mt-3 space-y-1.5 text-xs">
                 <li>Record events using the same form teachers use.</li>
-                <li>Save events directly, without waiting for Dean approval.</li>
+                <li>Save events directly, without waiting for Director approval.</li>
                 <li>Generate event reports.</li>
               </ul>
             </section>

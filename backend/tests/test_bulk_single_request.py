@@ -61,13 +61,17 @@ class EventBulkTests(EventAdminTests):
         self.assertEqual(teacher.status_code, 403)
 
     def test_bulk_delete_resolves_the_selection_in_one_query(self) -> None:
-        ids = [self.create_pending_event(event_name=f"E{i}") for i in range(6)]
+        ids = [self.decided_event(event_name=f"E{i}") for i in range(6)]
         with patch.object(self.events, "find_one", wraps=self.events.find_one) as find_one, \
-             patch.object(self.events, "find", wraps=self.events.find) as find:
+             patch.object(self.events, "find", wraps=self.events.find) as find, \
+             patch.object(self.events, "update_one", wraps=self.events.update_one) as update_one, \
+             patch.object(self.events, "update_many", wraps=self.events.update_many) as update_many:
             response = self.client.post("/dean/events/bulk-delete", json={"event_ids": ids}, headers=self.as_dean())
         self.assertEqual(response.json()["deleted_count"], 6)
         self.assertEqual(find_one.call_count, 0)  # no per-event lookups
         self.assertEqual(find.call_count, 1)
+        # One update for the whole selection, not one per event.
+        self.assertEqual((update_one.call_count, update_many.call_count), (0, 1))
 
 
 class TeacherBulkTests(DeanTeacherTestCase):

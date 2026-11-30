@@ -620,7 +620,7 @@ def accept_invite(payload: ResetPasswordRequest, request: Request):
             {"invite_token_hash": token_hash}, {"invite_expires_at": 1, "role": 1}
         )
         if pending:
-            inviter = "Super Admin" if pending.get("role") == "event_manager" else "Dean"
+            inviter = "Super Admin" if pending.get("role") == "event_manager" else "Director"
             expires = pending.get("invite_expires_at")
             if expires is not None and expires.tzinfo is None:
                 expires = expires.replace(tzinfo=now.tzinfo)

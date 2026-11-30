@@ -64,7 +64,7 @@ from app.utils.serializers import serialize_many, to_object_id, utc_now
 
 router = APIRouter(
     prefix="/dean/teachers",
-    tags=["Dean Teacher Management"],
+    tags=["Director Teacher Management"],
     dependencies=[Depends(dean_dep)],
 )
 logger = logging.getLogger(__name__)
@@ -1116,7 +1116,7 @@ def promote_teacher(user_id: str, dean: dict = Depends(dean_dep)):
     if not _is_active(teacher):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Activate this account before promoting it to Dean.",
+            detail="Activate this account before promoting it to Director.",
         )
 
     # token_version is bumped so the promoted user's open sessions end and
@@ -1142,7 +1142,7 @@ def promote_teacher(user_id: str, dean: dict = Depends(dean_dep)):
 
     return {
         "success": True,
-        "message": f"{_label(teacher)} is now a Dean. They will be asked to sign in again.",
+        "message": f"{_label(teacher)} is now a Director. They will be asked to sign in again.",
         "teacher": public_user(updated),
     }
 

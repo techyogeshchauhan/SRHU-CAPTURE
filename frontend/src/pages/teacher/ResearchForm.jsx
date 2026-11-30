@@ -5,7 +5,7 @@ import Combobox from "../../components/common/Combobox";
 import DateInputDMY from "../../components/common/DateInputDMY";
 import PageHero from "../../components/teacher/PageHero";
 import Modal from "../../components/teacher/Modal";
-import TeacherShell from "../../components/teacher/TeacherShell";
+import ResearchShell from "../../components/research/ResearchShell";
 import { usePanel } from "../../components/teacher/panel";
 import { trackOf } from "../../components/teacher/status";
 import {
@@ -64,6 +64,9 @@ export default function ResearchForm() {
   const navigate = useNavigate();
   const panel = usePanel();
   const manager = panel.role === "event_manager";
+  // The Director's own research: recorded at once, no one to send it to.
+  const director = panel.role === "dean";
+  const compact = manager || director;
   const { profile, logout } = useShellProfile();
   const { categories, byKey, loading: categoriesLoading, error: categoriesError } = useResearchCategories();
 
@@ -106,21 +109,31 @@ export default function ResearchForm() {
     "Author name": "Add another author",
     "Name of inventor": "Add another inventor",
   }[personLabel] || "Add another faculty member";
-  const authors = faculty ? [faculty, ...coFaculty] : coFaculty;
-  const inlineAuthorship = manager && ["journal", "conference"].includes(categoryKey);
+  // Whose research this is: the teacher the Event Manager picks, or -- a
+  // teacher, or the Director with their own -- the person signed in.
+  const self = profile?.id
+    ? { id: profile.id, name: profile.name || profile.email, email: profile.email, designation: profile.designation }
+    : null;
+  const owner = manager || editing ? faculty : faculty || self;
+  const authors = owner ? [owner, ...coFaculty] : coFaculty;
+  // Every author names the other teachers on the work, and for a paper each
+  // one's authorship -- the same fields for every role (only the Event Manager
+  // can add a teacher who has no account yet).
+  const inlineAuthorship = ["journal", "conference"].includes(categoryKey);
   const authorshipField = category?.fields.find((field) => field.key === "author_position");
 
-  // The first teacher chosen owns the record. Authorship roles are selected
-  // independently of this ownership and the order teachers are added.
+  // The first teacher chosen owns the record (the Event Manager's choice; the
+  // author themselves otherwise). Authorship roles are selected independently
+  // of this ownership and the order teachers are added.
   const addAuthor = (person) => {
     setFacultyError("");
     setFacultyText("");
-    if (!faculty) setFaculty(person);
-    else if (person.id !== faculty.id && !coFaculty.some((p) => p.id === person.id)) setCoFaculty((prev) => [...prev, person]);
+    if (!owner) setFaculty(person);
+    else if (person.id !== owner.id && !coFaculty.some((p) => p.id === person.id)) setCoFaculty((prev) => [...prev, person]);
   };
   const removeAuthor = (person) => {
     setError("");
-    if (person.id === faculty?.id) {
+    if (person.id === owner?.id) {
       if (inlineAuthorship) setDetails((prev) => ({ ...prev, author_position: authorRoles[coFaculty[0]?.id] || "" }));
       setFaculty(coFaculty[0] || null);
       setCoFaculty(coFaculty.slice(1));
@@ -129,9 +142,7 @@ export default function ResearchForm() {
     }
     setAuthorRoles((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== person.id)));
   };
-  // Whose research this is: the teacher picked by the Event Manager, or the
-  // teacher signed in.
-  const ownerName = manager ? faculty?.name : profile?.name;
+  const ownerName = owner?.name;
   const ownerMissing = Boolean(doiAuthors?.length && ownerName && authorIndex(ownerName, doiAuthors) < 0);
 
   // ---------------------------------------------------------- editing
@@ -180,9 +191,9 @@ export default function ResearchForm() {
   };
 
   // ---------------------------------------------------------- faculty search
+  // Every author searches the teachers to name on the record.
   const searchRef = useRef(null);
   useEffect(() => {
-    if (!manager) return undefined;
     searchRef.current?.abort();
     const controller = new AbortController();
     searchRef.current = controller;
@@ -199,7 +210,7 @@ export default function ResearchForm() {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [facultyText, manager]);
+  }, [facultyText]);
 
   // ---------------------------------------------------------- DOI
   // Crossref suggests; the author checks every field before saving.
@@ -281,7 +292,7 @@ export default function ResearchForm() {
           title: form.title,
           details: compactDetails(details),
           exclude_id: recordId || null,
-          faculty_id: faculty?.id || null,
+          faculty_id: owner?.id || null,
         },
         { signal: controller.signal },
       )
@@ -294,13 +305,13 @@ export default function ResearchForm() {
     };
     // `identity` captures exactly the fields that decide a match.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [identity, recordId, faculty?.id]);
+  }, [identity, recordId, owner?.id]);
 
   const setField = (name, value) => setForm((prev) => ({ ...prev, [name]: value }));
   const setDetail = (key, value) => setDetails((prev) => ({ ...prev, [key]: value }));
   const setAuthorship = (person, value) => {
     setError("");
-    if (!person || person.id === faculty?.id) setDetail("author_position", value);
+    if (!person || person.id === owner?.id) setDetail("author_position", value);
     else setAuthorRoles((prev) => ({ ...prev, [person.id]: value }));
   };
 
@@ -349,10 +360,10 @@ export default function ResearchForm() {
     if (first) requestAnimationFrame(() => goTo(first.id));
   });
 
-  // Recording / submitting from the form: new records, and any record whose
-  // page would offer it (a draft, or one sent back).
+  // Submitting from the form: new records, and any record whose page would
+  // offer it (a draft, or one sent back).
   const canSubmitHere = !editing || Boolean(record?.permissions?.can_submit);
-  const submitLabel = manager ? "Save & record" : "Save & submit for verification";
+  const submitLabel = director ? "Save & record" : "Save & submit for verification";
 
   const save = (event) => {
     event.preventDefault();
@@ -381,10 +392,9 @@ export default function ResearchForm() {
       return;
     }
     if (andSubmit) {
-      const verb = manager ? "record it" : "submit it";
       if (missingNow.length > 0) {
         setShowMissing(true);
-        setError(`To ${verb} now, fill in ${missingNow.map((m) => m.label).join(", ")} — or use Save draft.`);
+        setError(`To submit it now, fill in ${missingNow.map((m) => m.label).join(", ")} — or use Save draft.`);
         goTo(missingNow[0].id);
         return;
       }
@@ -410,7 +420,7 @@ export default function ResearchForm() {
       if (editing) {
         ({ record: saved } = await updateResearch(recordId, {
           ...body,
-          co_faculty_ids: manager ? coFaculty.map((p) => p.id) : undefined,
+          co_faculty_ids: coFaculty.map((p) => p.id),
           expected_updated_at: record?.updated_at,
         }));
       } else {
@@ -418,7 +428,7 @@ export default function ResearchForm() {
           ...body,
           category: category.key,
           faculty_id: manager ? faculty.id : undefined,
-          co_faculty_ids: manager ? coFaculty.map((p) => p.id) : undefined,
+          co_faculty_ids: coFaculty.map((p) => p.id),
         }));
       }
     } catch (err) {
@@ -432,8 +442,8 @@ export default function ResearchForm() {
     let submitError = "";
     if (andSubmit) {
       try {
-        const done = await submitResearch(saved.id);
-        notice = done.record?.recorded_by_manager ? "recorded" : "submitted";
+        await submitResearch(saved.id);
+        notice = director ? "recorded" : "submitted";
       } catch (err) {
         submitError = err?.message || "The record was saved but could not be submitted.";
       }
@@ -515,11 +525,11 @@ export default function ResearchForm() {
   const verified = record?.verification_status === "verified";
 
   return (
-    <TeacherShell active="research" profile={profile} onLogout={logout} showToTop={false}>
-      <div className={`mx-auto w-full max-w-wrap px-5 sm:px-8 ${manager ? "py-6" : "py-8"}`}>
-        <div className={manager ? "mb-4" : "mb-5"}>
+    <ResearchShell active="research" profile={profile} onLogout={logout} showToTop={false}>
+      <div className={`mx-auto w-full max-w-wrap px-5 sm:px-8 ${compact ? "py-6" : "py-8"}`}>
+        <div className={compact ? "mb-4" : "mb-5"}>
           <div className="flex flex-wrap items-center gap-2">
-            <Link to={backTo} className={`btn btn-ghost ${manager ? "btn-xs" : "btn-sm"}`}>
+            <Link to={backTo} className={`btn btn-ghost ${compact ? "btn-xs" : "btn-sm"}`}>
               <IconArrowLeft />
               {editing ? "Back to the record" : "Back to research"}
             </Link>
@@ -535,12 +545,14 @@ export default function ResearchForm() {
               ? category?.label || record?.category_label
               : manager
                 ? undefined
-                : "Saved as a draft. Send it to the Dean from here or from the record's page."
+                : director
+                  ? "Saved as a draft. Record it from here or from the record's page."
+                  : "Saved as a draft. Send it to the Director from here or from the record's page."
           }
         />
 
         {(loadError || categoriesError) && (
-          <div className={`flex items-start gap-3 rounded-2xl border p-4 ${manager ? "mt-4" : "mt-6"}`} data-tint="" style={{ "--track": trackOf("rejected") }} role="alert">
+          <div className={`flex items-start gap-3 rounded-2xl border p-4 ${compact ? "mt-4" : "mt-6"}`} data-tint="" style={{ "--track": trackOf("rejected") }} role="alert">
             <IconAlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-err" />
             <p className="text-sm text-ink">{loadError || categoriesError}</p>
           </div>
@@ -553,7 +565,7 @@ export default function ResearchForm() {
         )}
 
         {!categoriesLoading && (!editing || record) && (
-          <form onSubmit={save} className={manager ? "mt-4 space-y-4" : "mt-6 space-y-6"} noValidate>
+          <form onSubmit={save} className={compact ? "mt-4 space-y-4" : "mt-6 space-y-6"} noValidate>
             {editing && record && !category && (
               <section className="glass p-5 sm:p-6" role="note">
                 <h2 className="h3 text-base text-ink">This category is no longer available</h2>
@@ -569,9 +581,9 @@ export default function ResearchForm() {
               <div className="flex items-start gap-3 rounded-2xl border p-4" data-tint="" style={{ "--track": trackOf("pending") }} role="note">
                 <IconAlertTriangle className="mt-0.5 h-5 w-5 shrink-0" style={{ color: trackOf("pending") }} />
                 <p className="text-sm text-ink">
-                  {manager
-                    ? "This record is accepted. Your changes are saved straight to it — Event Manager changes need no Dean verification."
-                    : "This record is verified. Saving a change sends it back to the Dean, who will see exactly what changed. Updating a patent from Filed to Granted, for example, works this way."}
+                  {director
+                    ? "This record is in the research portfolio. Your changes are saved straight to it."
+                    : "This record is verified. Saving a change sends it back to the Director, who will see exactly what changed. Updating a patent from Filed to Granted, for example, works this way."}
                 </p>
               </div>
             )}
@@ -615,23 +627,29 @@ export default function ResearchForm() {
             {category && (
               <>
                 {/* ------------------------------------------------ whose */}
-                {manager && (
+                {/* Every author: the teachers on the work, and (a paper) each
+                    one's authorship. Only the Event Manager may add a teacher
+                    who has no account yet. */}
                   <section className="glass p-5 sm:p-6">
                     {/* The add action sits in the heading, not under the picker:
                         the picker's open list would cover it right when a
                         search finds nobody, which is when it is needed. */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h2 className="h3 text-base text-ink">{personLabel}</h2>
-                      <button type="button" onClick={() => setAddingFaculty(true)} className="btn btn-ghost btn-xs">
-                        <IconUserPlus />
-                        Add a new faculty member
-                      </button>
+                      {manager && (
+                        <button type="button" onClick={() => setAddingFaculty(true)} className="btn btn-ghost btn-xs">
+                          <IconUserPlus />
+                          Add a new faculty member
+                        </button>
+                      )}
                     </div>
                     {authors.length > 0 && (
                       <ul className={`mt-3 flex list-none gap-2 p-0 ${inlineAuthorship ? "flex-col" : "flex-wrap"}`} aria-label="Selected authors">
                         {authors.map((person, index) => {
-                          // The record's own faculty member stays once it is saved.
-                          const fixed = editing && index === 0;
+                          // The record's own faculty member stays once it is
+                          // saved -- and is always the author themselves when
+                          // a teacher (or the Director) keeps their own.
+                          const fixed = index === 0 && (editing || !manager);
                           return (
                             <li key={person.id} className={inlineAuthorship ? "grid items-start gap-3 rounded-xl border hairline p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]" : "chip gap-1.5 py-1 pl-3 pr-1.5"}>
                               <div className={inlineAuthorship ? "min-w-0 sm:pt-7" : "contents"}>
@@ -669,7 +687,7 @@ export default function ResearchForm() {
                       <Combobox
                         id="faculty"
                         label={authors.length ? addAnother : personLabel}
-                        required={!faculty}
+                        required={!owner}
                         value={facultyText}
                         onChange={setFacultyText}
                         onSelect={(option) => {
@@ -681,8 +699,16 @@ export default function ResearchForm() {
                         filterLocally={false}
                         placeholder="Search teachers by name or email"
                         error={facultyError}
-                        hint="Choose every SRHU teacher involved. The record shows in each one's research."
-                        emptyHint="No teacher matches that search. Use “Add a new faculty member” above to add them."
+                        hint={
+                          manager
+                            ? "Choose every SRHU teacher involved. The record shows in each one's research."
+                            : "Add the other SRHU teachers who worked on it, if any. The record shows in each one's research."
+                        }
+                        emptyHint={
+                          manager
+                            ? "No teacher matches that search. Use “Add a new faculty member” above to add them."
+                            : "No teacher matches that search. The Event Manager can add a teacher who is not listed yet."
+                        }
                         renderOption={(option) => (
                           <span className="flex flex-col">
                             <span className="font-medium">{option.name}</span>
@@ -710,13 +736,12 @@ export default function ResearchForm() {
                     </div>
                     {manager && doiField}
                   </section>
-                )}
 
                 {/* ------------------------------------------------ the record */}
                 <section className="glass p-5 sm:p-6">
                   <h2 className="h3 text-base text-ink">About the {category.short.toLowerCase()}</h2>
                   <p className="prose-muted mt-0.5 text-xs">
-                    Fields marked <span className="req">*</span> are needed before it can go to the Dean.
+                    Fields marked <span className="req">*</span> are needed before it can be submitted.
                   </p>
 
                   <div className="mt-5 grid grid-cols-2 gap-x-5 gap-y-4">
@@ -752,7 +777,7 @@ export default function ResearchForm() {
                       {dateProblems.record_date ? (
                         <p className="field-error">{dateProblems.record_date}</p>
                       ) : showMissing && missingIds.has("record_date") ? (
-                        <p className="field-error">Needed before it can go to the Dean.</p>
+                        <p className="field-error">Needed before it can be submitted.</p>
                       ) : null}
                     </div>
 
@@ -835,7 +860,7 @@ export default function ResearchForm() {
                 <IconAlertTriangle className="mt-0.5 h-5 w-5 shrink-0" style={{ color: trackOf("pending") }} />
                 <div className="min-w-0 flex-1 text-sm text-ink">
                   <p>
-                    You can save this as a draft now. Before it can be <b>submitted to the Dean</b> it also needs:
+                    You can save this as a draft now. Before it can be <b>submitted</b> it also needs:
                   </p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {missingNow.map((m) => (
@@ -874,7 +899,7 @@ export default function ResearchForm() {
                   className={`btn ${canSubmitHere ? "btn-ghost" : "btn-primary"}`}
                 >
                   {saving ? <span className="spin h-4 w-4" /> : <IconSave />}
-                  {editing ? (verified && !manager ? "Save and send for re-verification" : "Save changes") : "Save draft"}
+                  {editing ? (verified && !director ? "Save and send for re-verification" : "Save changes") : "Save draft"}
                 </button>
                 {canSubmitHere && (
                   <button
@@ -928,7 +953,7 @@ export default function ResearchForm() {
           }}
         />
       )}
-    </TeacherShell>
+    </ResearchShell>
   );
 }
 
@@ -1023,7 +1048,7 @@ function DetailField({ field, value, required, missing, problem, onTextChange, o
         <p className="field-error">{problem}</p>
       ) : missing ? (
         <p className="field-error">
-          {field.type === "multiselect" ? "Choose at least one — needed before it can go to the Dean." : "Needed before it can go to the Dean."}
+          {field.type === "multiselect" ? "Choose at least one — needed before it can be submitted." : "Needed before it can be submitted."}
         </p>
       ) : null}
       {field.help && <p className="field-hint">{field.help}</p>}

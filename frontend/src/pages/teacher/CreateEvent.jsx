@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router-do
 import { apiJson, isAbortError } from "../../services/api";
 import { uploadEventFile } from "../../services/directUpload";
 import { fetchCurrentUser, signOut } from "../../services/auth";
-import { canTeacherEditEvent, getRefusalReason } from "../../utils/constants";
+import { canTeacherEditEvent, getEditLockReason, getRefusalReason } from "../../utils/constants";
 import {
   compareHHmm,
   localDateKey,
@@ -445,7 +445,8 @@ function CreateEvent() {
             if (cancelled) return;
 
             if (event && !canTeacherEditEvent(event)) {
-              setError("This event has already been approved and can no longer be edited.");
+              // Approved, or archived by the Director: say which.
+              setError(getEditLockReason(event));
               setInitialising(false);
               return;
             }
@@ -1260,7 +1261,8 @@ function CreateEvent() {
   /** Leaving the success dialog leaves the form: it has done its job. */
   const finishSubmission = () => {
     setSubmitted(null);
-    navigate(`${panel.base}/my-events?filter=${direct ? "recorded" : "submitted"}`);
+    // The tab a new submission sits in: Pending (or Submitted for a direct record).
+    navigate(`${panel.base}/my-events?filter=${direct ? "recorded" : "pending"}`);
   };
 
   const handleLogout = async () => {
@@ -1304,7 +1306,7 @@ function CreateEvent() {
       title: "Edit &",
       accent: "Resubmit",
       subtitle:
-        "Update the event as advised by the Dean, then resubmit it for approval.",
+        "Update the event as advised by the Director, then resubmit it for approval.",
     },
     draft: {
       eyebrow: "Draft Mode",
@@ -1318,7 +1320,7 @@ function CreateEvent() {
       title: "Create",
       accent: "Event",
       subtitle:
-        "Submit event details for Dean approval, or save a draft and finish it later.",
+        "Submit event details for Director approval, or save a draft and finish it later.",
     },
   }[mode];
 
@@ -1374,8 +1376,8 @@ function CreateEvent() {
               <div className="min-w-0">
                 <h2 className="h3 text-ink">
                   {wasRevoked
-                    ? "Why the Dean withdrew the approval"
-                    : "Dean's rejection feedback"}
+                    ? "Why the Director withdrew the approval"
+                    : "Director's rejection feedback"}
                 </h2>
                 <p className="prose-muted mt-1.5 text-sm">{refusalReason}</p>
               </div>
@@ -1975,8 +1977,8 @@ function CreateEvent() {
                       ? "Saving updates the recorded event and its report."
                       : "Once saved, the event is recorded straight away. No approval is needed, and its report can be downloaded at once."
                     : resubmitting
-                    ? "Resubmitting sets the event status back to Pending and notifies the Dean for re-evaluation."
-                    : "Once submitted, your event enters the approval workflow and is reviewed by the Dean."}
+                    ? "Resubmitting sets the event status back to Pending and notifies the Director for re-evaluation."
+                    : "Once submitted, your event enters the approval workflow and is reviewed by the Director."}
                 </p>
               </div>
             </div>
@@ -2184,7 +2186,7 @@ function CreateEvent() {
         onClose={() => setDraftSaved(null)}
         eyebrow="Draft saved"
         title="Your event is saved as a draft"
-        subtitle={direct ? "It is not recorded as an event yet." : "Nothing has been sent to the Dean yet."}
+        subtitle={direct ? "It is not recorded as an event yet." : "Nothing has been sent to the Director yet."}
         footer={
           <>
             <button
@@ -2219,7 +2221,7 @@ function CreateEvent() {
             <p className="prose-muted mt-3 text-xs">
               {direct
                 ? "Save it as an event from the last step when it is ready."
-                : "Submit it for Dean approval from the last step when it is ready."}
+                : "Submit it for Director approval from the last step when it is ready."}
             </p>
           </div>
         </div>
@@ -2244,7 +2246,7 @@ function CreateEvent() {
         subtitle={
           direct
             ? "Check everything below, then confirm. It is recorded straight away."
-            : "Check everything below, then confirm. It will be sent to the Dean for approval."
+            : "Check everything below, then confirm. It will be sent to the Director for approval."
         }
         wide
         footer={
@@ -2313,7 +2315,7 @@ function CreateEvent() {
         <p className="prose-muted mt-3 text-xs">
           {direct
             ? "You can still edit the event afterwards."
-            : "You can still edit the event until the Dean approves it."}
+            : "You can still edit the event until the Director approves it."}
         </p>
 
         {confirmError && (
@@ -2350,7 +2352,7 @@ function CreateEvent() {
         subtitle={
           direct
             ? "It is recorded. You can download its report now."
-            : "It is now with the Dean for approval."
+            : "It is now with the Director for approval."
         }
         footer={
           <>
@@ -2386,13 +2388,13 @@ function CreateEvent() {
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
               Status:
               <StatusChip status={submitted?.status || (direct ? "recorded" : "pending")} />
-              <span>{direct ? "— no approval needed" : "— submitted for Dean approval"}</span>
+              <span>{direct ? "— no approval needed" : "— submitted for Director approval"}</span>
             </div>
 
             <p className="prose-muted mt-3 text-sm">
               {direct
                 ? "Open the event to choose the photos for its report and download it."
-                : "You will get a notification when the Dean approves it or asks for changes, and every step appears in the event’s progress history."}
+                : "You will get a notification when the Director approves it or asks for changes, and every step appears in the event’s progress history."}
             </p>
           </div>
         </div>

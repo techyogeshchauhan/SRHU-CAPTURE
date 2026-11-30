@@ -31,7 +31,11 @@ completed · published · rejected · revoked`
 The declarative `EVENT_STATUSES` tuple is **not enforced anywhere**. The sets
 that actually gate behaviour live in `backend/app/models/documents.py`:
 
-- `TEACHER_EDITABLE_STATUSES` — the teacher may still edit or delete
+- `TEACHER_EDITABLE_STATUSES` — the teacher may still edit (not once the
+  Dean has archived it: `ensure_teacher_can_edit` refuses an archived event)
+- `TEACHER_DELETABLE_STATUSES` — the teacher may delete: draft, rejected,
+  revoked only. Never while it waits in the Dean's queue (the Dean would lose
+  it without being told). Mirrored in `frontend/src/utils/constants.js`
 - `APPROVED_STAGES` — at or beyond approval; gates reports and revocation
 - `DEAN_PROGRESS_STAGES` — the delivery stages the Dean walks through
 - `RESUBMITTABLE_STATUSES` (in `routers/events.py`) — includes `revoked`, so a

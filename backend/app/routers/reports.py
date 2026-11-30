@@ -37,7 +37,7 @@ from app.utils.auth import check_dean, check_event_viewer, get_current_user
 from app.utils.serializers import serialize, serialize_many, to_object_id, utc_now
 
 
-router = APIRouter(tags=["Reports", "Dean"])
+router = APIRouter(tags=["Reports", "Director"])
 
 
 # ============================================================
@@ -71,7 +71,7 @@ def is_approved(event) -> bool:
 # the Dean has marked the event Completed -- approved alone is not enough.
 REPORTABLE_STATUS = "completed"
 NOT_COMPLETED_DETAIL = (
-    "The report can be generated once the Dean has marked the event Completed."
+    "The report can be generated once the Director has marked the event Completed."
 )
 
 
@@ -82,19 +82,27 @@ def is_completed(event) -> bool:
     )
 
 
-def get_event(event_id: str):
+def get_event(event_id: str, *, for_dean: bool = True):
     """The event by id; a draft is reported as missing, exactly like
     GET /dean/events/{id}, because drafts are never shown to a Dean.
 
     An archived event is hidden the same way -- a report asserts a live
-    approval, so one must not be generated from the shelf (PRD 1).
+    approval, so one must not be generated from the shelf (PRD 1). So is one
+    the Dean removed from their view, unless ``for_dean`` is False (the
+    superadmin reading the same routes).
     """
     object_id = to_object_id(event_id)
     event = events.find_one({"_id": object_id}) if object_id else None
     if not event and object_id:
         event = managed_events.find_one({"_id": object_id})
 
-    if not event or event.get("status") == "draft" or event.get("archived_at") is not None:
+    if (
+        not event
+        or event.get("status") == "draft"
+        or event.get("archived_at") is not None
+        # Removed from the Dean's view (events.dean_remove_event).
+        or (for_dean and event.get("dean_removed_at") is not None)
+    ):
         raise HTTPException(
             status_code=404,
             detail="Event not found"
@@ -174,7 +182,7 @@ def get_report_status(
     user = get_current_user(authorization)
     check_event_viewer(user)
 
-    event = get_event(event_id)
+    event = get_event(event_id, for_dean=user.get("role") == "dean")
     report = get_report(event["id"])
 
     report_generated = bool(report or event.get("report_generated_at"))
@@ -258,7 +266,7 @@ def get_documents(
     user = get_current_user(authorization)
     check_event_viewer(user)
 
-    event = get_event(event_id)
+    event = get_event(event_id, for_dean=user.get("role") == "dean")
 
     documents = [
         absolutize(request, document, "file_url")
@@ -407,7 +415,7 @@ def download_report(
     user = get_current_user(authorization)
     check_event_viewer(user)
 
-    event = get_event(event_id)
+    event = get_event(event_id, for_dean=user.get("role") == "dean")
 
     # Also refuses a report generated before this rule, while the event was
     # only approved.
@@ -588,7 +596,7 @@ def multi_event_dean_report(
     entries = []
     for event_id in wanted:
         try:
-            event = get_event(event_id)
+            event = get_event(event_id, for_dean=user.get("role") == "dean")
         except HTTPException:
             continue
         if not is_completed(event):

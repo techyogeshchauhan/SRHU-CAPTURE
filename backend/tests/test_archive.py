@@ -11,6 +11,8 @@ import os
 import unittest
 from unittest.mock import MagicMock, patch
 
+from bson import ObjectId
+
 os.environ.setdefault("JWT_SECRET_KEY", "unit-test-secret-key-0123456789")
 os.environ.setdefault("FRONTEND_URL", "http://localhost:5173")
 
@@ -161,12 +163,15 @@ class ArchiveTests(unittest.TestCase):
 
     # -------------------------------------------------- permanent delete
 
-    def test_dean_deletes_permanently_and_media_is_cascaded(self) -> None:
+    def test_dean_delete_only_leaves_the_deans_view(self) -> None:
         response = self.call("delete", f"/dean/events/{self.event_id}")
 
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(self.events.count_documents({}), 0)
-        self.cascade_mock.assert_called_once_with(self.event_id)
+        # Kept for the teacher, with its media: nothing is deleted or cascaded.
+        self.assertEqual(self.events.count_documents({}), 1)
+        self.assertIsNotNone(self.events.find_one({"_id": ObjectId(self.event_id)})["dean_removed_at"])
+        self.cascade_mock.assert_not_called()
+        self.assertEqual(self.call("get", f"/dean/events/{self.event_id}").status_code, 404)
 
     def test_an_archived_event_can_also_be_deleted(self) -> None:
         self.archive()

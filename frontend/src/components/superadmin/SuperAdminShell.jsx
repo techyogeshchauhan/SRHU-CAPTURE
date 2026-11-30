@@ -27,7 +27,7 @@ const NAV = [
   { key: "events", to: "/superadmin/events", label: "Events", Icon: IconCalendar },
   { key: "users", to: "/superadmin/users", label: "User Management", short: "Users", Icon: IconUsers },
   { key: "audit-logs", to: "/superadmin/audit-logs", label: "Audit Logs", Icon: IconActivity },
-  { key: "create-dean", to: "/superadmin/create-dean", label: "Create Dean", Icon: IconUserPlus },
+  { key: "create-dean", to: "/superadmin/create-dean", label: "Create Director", Icon: IconUserPlus },
   {
     key: "create-event-manager",
     to: "/superadmin/create-event-manager",

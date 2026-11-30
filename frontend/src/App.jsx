@@ -9,7 +9,7 @@ import {
 import { AuthProvider } from "./context/AuthContext";
 import ProtectedRoute from "./components/common/ProtectedRoute";
 import { PanelProvider } from "./components/teacher/panel";
-import { EVENT_MANAGER_PANEL } from "./components/teacher/panelConfig";
+import { DIRECTOR_RESEARCH_PANEL, EVENT_MANAGER_PANEL } from "./components/teacher/panelConfig";
 import PublicOnlyRoute from "./components/common/PublicOnlyRoute";
 import EndSessionOnHistoryReturn from "./components/common/EndSessionOnHistoryReturn";
 
@@ -291,6 +291,49 @@ function App() {
             />
 
             <Route path="/dean/research/analytics" element={<Navigate to="/dean/research" replace />} />
+
+            {/* The Director's own research: the authoring pages a teacher uses,
+                in the Director's shell. What they submit is accepted at once. */}
+            <Route
+              path="/dean/my/research"
+              element={
+                <ProtectedRoute allowedRoles={["dean"]}>
+                  <PanelProvider panel={DIRECTOR_RESEARCH_PANEL}>
+                    <Research />
+                  </PanelProvider>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/dean/my/research/new"
+              element={
+                <ProtectedRoute allowedRoles={["dean"]}>
+                  <PanelProvider panel={DIRECTOR_RESEARCH_PANEL}>
+                    <ResearchForm />
+                  </PanelProvider>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/dean/my/research/:recordId"
+              element={
+                <ProtectedRoute allowedRoles={["dean"]}>
+                  <PanelProvider panel={DIRECTOR_RESEARCH_PANEL}>
+                    <ResearchDetails />
+                  </PanelProvider>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/dean/my/research/:recordId/edit"
+              element={
+                <ProtectedRoute allowedRoles={["dean"]}>
+                  <PanelProvider panel={DIRECTOR_RESEARCH_PANEL}>
+                    <ResearchForm key="edit" />
+                  </PanelProvider>
+                </ProtectedRoute>
+              }
+            />
             <Route
               path="/dean/research/:recordId"
               element={

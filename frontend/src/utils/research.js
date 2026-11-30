@@ -18,18 +18,8 @@ export const VERIFICATION_META = {
 
 export const verificationMeta = (status) => VERIFICATION_META[status] || VERIFICATION_META.draft;
 
-/** Tabs for the authors' list, in working order. */
+/** Tabs for the authors' list (the Event Manager's and a teacher's), in working order. */
 export const AUTHOR_TABS = ["all", "draft", "changes_requested", "submitted", "verified", "rejected"];
-
-/** The Event Manager maintains records; only the Dean has review tabs. */
-export const MANAGER_TABS = ["all", "draft", "verified"];
-export const MANAGER_TAB_LABELS = { verified: "Recorded" };
-
-/** Tabs for the Dean: the queue first. */
-export const DEAN_TABS = ["submitted", "verified", "changes_requested", "rejected", "event_manager", "all"];
-// The Event Manager's submissions: shown to the Dean as they are, with no
-// verification status (the server keeps them out of the verification tabs).
-export const DEAN_TAB_LABELS = { event_manager: "Event Manager" };
 
 export const tabLabel = (key) => (key === "all" ? "All" : verificationMeta(key).short || verificationMeta(key).label);
 

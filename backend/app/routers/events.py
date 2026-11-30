@@ -34,6 +34,7 @@ from app.models.documents import (
     APPROVED_STAGES,
     DEAN_PROGRESS_STAGES,
     LEGACY_PROGRESS_STAGES,
+    TEACHER_DELETABLE_STATUSES,
     TEACHER_EDITABLE_STATUSES,
     new_document_document,
     new_event_document,
@@ -71,7 +72,6 @@ from app.services.storage_service import (
     check_declared_size,
     check_file_signature,
     delete_event_cascade,
-    delete_events_cascade,
     delete_stored,
     inspect_document,
     inspect_media,
@@ -91,7 +91,7 @@ from app.utils.serializers import serialize, serialize_many, to_object_id, utc_n
 
 
 router = APIRouter(
-    tags=["Events", "Dean", "Teacher"]
+    tags=["Events", "Director", "Teacher"]
 )
 logger = logging.getLogger(__name__)
 
@@ -156,12 +156,31 @@ def find_teacher_event_or_404(event_id: str, teacher_id: str) -> dict:
     return event
 
 
+ARCHIVED_BY_DEAN = "The Director has archived this event, so it can no longer be changed."
+
+
 def ensure_teacher_can_edit(event: dict) -> None:
+    """Refuse a change to an event that is out of its owner's hands: approved,
+    or archived by the Dean. An archived event leaves the owner's list, and a
+    resubmission would put it in "pending" on the shelf -- in no Dean queue."""
+    if event.get("archived_at") is not None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=ARCHIVED_BY_DEAN)
     if event.get("status") not in TEACHER_EDITABLE_STATUSES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="This event has already been approved and can no longer be edited."
         )
+
+
+def teacher_delete_refusal(event: dict) -> str | None:
+    """Why a teacher may not delete this event, or None when they may."""
+    if event.get("archived_at") is not None:
+        return ARCHIVED_BY_DEAN
+    if event.get("status") in DEAN_REVIEWABLE_STATUSES:
+        return "This event is waiting for the Director's decision, so it cannot be deleted now."
+    if event.get("status") not in TEACHER_DELETABLE_STATUSES:
+        return "An approved event can no longer be deleted."
+    return None
 
 
 def ensure_submittable(event: dict) -> None:
@@ -372,11 +391,19 @@ def paginate_with_managed(
     return merged[start:start + limit if limit is not None else None], total
 
 
-def find_dean_visible_event_or_404(event_id: str, *, allow_archived: bool = False) -> dict:
+def is_dean(user: dict | None) -> bool:
+    """Whether the reader is a Dean -- not the superadmin, who reads the same
+    routes and still sees what a Dean removed from their view."""
+    return (user or {}).get("role") == "dean"
+
+
+def find_dean_visible_event_or_404(event_id: str, *, allow_archived: bool = False, for_dean: bool = True) -> dict:
     """An event as a Dean may see it: drafts are reported as missing.
 
     Archived events are hidden the same way, so nothing can be approved,
     rejected or reported on from the shelf. The archive routes opt back in.
+    So are events the Dean removed from their view, unless ``for_dean`` is
+    False (the superadmin's read-only view).
     """
     event = find_event_or_404(event_id)
     if not allow_archived and event.get("archived_at") is not None:
@@ -384,7 +411,10 @@ def find_dean_visible_event_or_404(event_id: str, *, allow_archived: bool = Fals
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Event not found"
         )
-    if event.get("status") == "draft":
+    # Removed from the Dean's view (dean_remove_event): gone for the Dean,
+    # kept for its teacher or Event Manager.
+    removed = for_dean and event.get("dean_removed_at") is not None
+    if event.get("status") == "draft" or removed:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Event not found"
@@ -419,7 +449,7 @@ def ensure_not_own_event(event: dict, user: dict) -> None:
     if owner_id and str(owner_id) == str(user.get("id")):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="You submitted this event, so another Dean has to decide on it.",
+            detail="You submitted this event, so another Director has to decide on it.",
         )
 
 
@@ -711,7 +741,7 @@ def dean_dashboard_stats(
     # Exclude drafts from Dean view. Counted per status and per event type in
     # one pass, so the dashboard never downloads every event to draw its chart.
     pipeline = [
-        {"$match": {"status": {"$ne": "draft"}, "archived_at": None}},
+        {"$match": {"status": {"$ne": "draft"}, "archived_at": None, "dean_removed_at": None}},
         {"$group": {"_id": {"status": "$status", "type": "$event_type"}, "count": {"$sum": 1}}},
     ]
     status_counts: dict = {}
@@ -771,11 +801,15 @@ def _dean_event_query(
     status_bucket: str | None,
     start_date: str | None = None,
     end_date: str | None = None,
+    *,
+    for_dean: bool = True,
 ) -> dict:
     """The Dean list's filter, shared with GET /dean/events/ids.
 
     One definition, so "Select all matching" can never pick a different set of
-    events from the one the list shows under the same filters.
+    events from the one the list shows under the same filters. ``for_dean``
+    False (the superadmin reading the same lists) keeps the events a Dean
+    removed from their own view.
     """
     # --------------------------------------------------------
     # VALIDATE DATE
@@ -847,8 +881,11 @@ def _dean_event_query(
     # --------------------------------------------------------
 
     # Deans only review submitted events, never drafts -- and never anything
-    # moved to the archive shelf (PRD 1).
+    # moved to the archive shelf (PRD 1) or, for a Dean, removed from their
+    # view (dean_remove_event). The superadmin still sees those.
     query: dict = {"status": {"$ne": "draft"}, "archived_at": None}
+    if for_dean:
+        query["dean_removed_at"] = None
 
     if start_date or end_date:
         date_filter = {}
@@ -964,7 +1001,9 @@ def get_all_events(
     user = get_current_user(authorization)
     check_event_viewer(user)
 
-    query = _dean_event_query(event_date, event_type, q, status_bucket, start_date=start_date, end_date=end_date)
+    query = _dean_event_query(
+        event_date, event_type, q, status_bucket, start_date=start_date, end_date=end_date, for_dean=is_dean(user),
+    )
     use_events, use_managed = event_sources(source)
 
     # Counts for the status tabs, under the same non-status filters, so the
@@ -1050,7 +1089,9 @@ def export_dean_events(
     """The Dean's event list, under the same filters, as one Excel sheet."""
     user = get_current_user(authorization)
     check_event_viewer(user)
-    query = _dean_event_query(event_date, event_type, q, status_bucket, start_date=start_date, end_date=end_date)
+    query = _dean_event_query(
+        event_date, event_type, q, status_bucket, start_date=start_date, end_date=end_date, for_dean=is_dean(user),
+    )
     use_events, use_managed = event_sources(source)
 
     def newest_first(doc: dict) -> tuple[str, str]:
@@ -1100,7 +1141,9 @@ def get_dean_event_ids(
     user = get_current_user(authorization)
     check_event_viewer(user)
 
-    query = _dean_event_query(event_date, event_type, q, status_bucket, start_date=start_date, end_date=end_date)
+    query = _dean_event_query(
+        event_date, event_type, q, status_bucket, start_date=start_date, end_date=end_date, for_dean=is_dean(user),
+    )
     use_events, use_managed = event_sources(source)
     found = []
     if use_events:
@@ -1143,7 +1186,7 @@ def get_dean_event(
     # Archived events stay readable: the Dean has to be able to open one to
     # decide whether to restore or delete it. They are still barred from every
     # *decision* (dean_transition keeps the default) and from reports.
-    event = find_dean_visible_event_or_404(event_id, allow_archived=True)
+    event = find_dean_visible_event_or_404(event_id, allow_archived=True, for_dean=is_dean(user))
     item = with_legacy_metadata(serialize(event))
     # Who submitted it, as the list shows: pages used to download every user
     # account just to find this one name.
@@ -1176,7 +1219,7 @@ def get_event_media(
 
     # Same reasoning as the single-event read: an archived event's media has
     # to be viewable, or "review before deleting" is not possible.
-    event = find_dean_visible_event_or_404(event_id, allow_archived=True)
+    event = find_dean_visible_event_or_404(event_id, allow_archived=True, for_dean=is_dean(user))
 
     media = list_media(request, str(event["_id"]))
 
@@ -1221,7 +1264,7 @@ _GALLERY_EVENT_FIELDS = {
 }
 
 
-def _gallery_events(q, event_type, status_bucket, source, start_date, end_date, media_type):
+def _gallery_events(q, event_type, status_bucket, source, start_date, end_date, media_type, *, for_dean=True):
     """The gallery's events under the Dean's filters, newest first.
 
     Returns ``(with_media, counts, media_filter)``: (event, media collection)
@@ -1230,7 +1273,9 @@ def _gallery_events(q, event_type, status_bucket, source, start_date, end_date, 
     Shared by the album view (/dean/gallery) and the photo wall
     (/dean/gallery/photos) so the two always show the same events.
     """
-    query = _dean_event_query(None, event_type, q, status_bucket, start_date=start_date, end_date=end_date)
+    query = _dean_event_query(
+        None, event_type, q, status_bucket, start_date=start_date, end_date=end_date, for_dean=for_dean,
+    )
     use_events, use_managed = event_sources(source)
     kind = (media_type or "").strip().lower()
     if kind and kind not in GALLERY_MEDIA_TYPES:
@@ -1289,7 +1334,9 @@ def get_gallery(
 ):
     user = get_current_user(authorization)
     check_event_viewer(user)
-    with_media, counts, _ = _gallery_events(q, event_type, status_bucket, source, start_date, end_date, media_type)
+    with_media, counts, _ = _gallery_events(
+        q, event_type, status_bucket, source, start_date, end_date, media_type, for_dean=is_dean(user),
+    )
 
     totals = {
         "events": len(with_media),
@@ -1377,7 +1424,9 @@ def get_gallery_photos(
     """
     user = get_current_user(authorization)
     check_event_viewer(user)
-    with_media, counts, media_filter = _gallery_events(q, event_type, status_bucket, source, start_date, end_date, media_type)
+    with_media, counts, media_filter = _gallery_events(
+        q, event_type, status_bucket, source, start_date, end_date, media_type, for_dean=is_dean(user),
+    )
 
     def size(item):
         return counts[item["id"]]["image"] + counts[item["id"]]["video"]
@@ -1474,9 +1523,9 @@ def approve_event(
         message=(
             f'Your "{approved_event.get("event_name", "event")}"'
             + (
-                " event has been re-approved by the Dean."
+                " event has been re-approved by the Director."
                 if reapproved
-                else " event has been approved by the Dean."
+                else " event has been approved by the Director."
             )
         ),
         data={
@@ -1549,7 +1598,7 @@ def reject_event(
         title="Event Rejected",
         message=(
             f'Your "{rejected_event.get("event_name", "event")}"'
-            " event was rejected by the Dean."
+            " event was rejected by the Director."
             f" Reason: {rejection_reason.strip()}"
         ),
         data={
@@ -1626,7 +1675,7 @@ def revoke_event(
         title="Event Approval Revoked",
         message=(
             f'Approval for your "{revoked.get("event_name", "event")}"'
-            " event was revoked by the Dean."
+            " event was revoked by the Director."
             f" Reason: {revocation_reason.strip()}"
         ),
         data={
@@ -1762,6 +1811,8 @@ def get_archived_events(
     # Event Manager events can be archived from the Dean's list as well, so
     # they have to come back here -- or they could never be restored.
     query = {"archived_at": {"$ne": None}}
+    if is_dean(user):
+        query["dean_removed_at"] = None  # not what the Dean removed from their view
     event_list, total = paginate_with_managed(
         query,
         [("archived_at", DESCENDING)],
@@ -1793,31 +1844,63 @@ def dean_delete_event(
         default=None
     ),
 ):
-    """Delete an event permanently, with its media, documents and report.
+    """Remove an event from the Dean's view only (see dean_remove_event).
 
-    Irreversible, and it drops the stored bytes from R2/GridFS as well, so it
-    is logged. The Dean UI puts this behind a typed confirmation; archiving is
-    the reversible option offered alongside it.
+    The teacher or Event Manager keeps it, with its media, documents and
+    report; only the superadmin's delete removes an event for good.
     """
     user = get_current_user(authorization)
     check_dean(user)
 
     event = find_dean_visible_event_or_404(event_id, allow_archived=True)
-
-    if not hard_delete_event(event, user):
+    if event.get("status") in DEAN_REVIEWABLE_STATUSES:
+        raise conflict(WAITING_FOR_DEAN)
+    if not dean_remove_event(event, user):
         raise conflict("This event was already removed.")
 
     return {
         "success": True,
-        "message": "Event deleted permanently",
+        "message": "Event removed from your list",
     }
+
+
+WAITING_FOR_DEAN = "This event is waiting for your decision. Approve or reject it first."
+
+
+def dean_remove_event(event: dict, actor: dict, *, audit: bool = True) -> bool:
+    """The Dean's delete: the event leaves every Dean list, count, gallery and
+    report, and stays exactly as it is for its teacher or Event Manager --
+    nothing is deleted, and they are not told. Resubmitting it later brings it
+    back to the Dean (the paths that set "pending" clear dean_removed_at).
+    Returns False when it was already removed or is gone."""
+    changes = {"$set": {"dean_removed_at": utc_now(), "dean_removed_by": actor.get("id")}}
+    match = {"_id": event["_id"], "dean_removed_at": None, "status": event.get("status")}
+    found = events.update_one(match, changes).matched_count
+    if not found and _should_include_managed_events():
+        found = managed_events.update_one(match, changes).matched_count
+    if not found:
+        return False
+    logger.info("event_removed_for_dean id=%s by=%s", event["_id"], actor.get("id"))
+    if audit:
+        log_audit_event(
+            actor=actor,
+            action="event_removed_by_dean",
+            target_type="event",
+            target_id=str(event["_id"]),
+            details={
+                "event_name": event.get("event_name"),
+                "status": event.get("status"),
+                "teacher_id": event.get("teacher_id") or event.get("owner_id"),
+            },
+        )
+    return True
 
 
 def hard_delete_event(event: dict, actor: dict, *, audit: bool = True) -> bool:
     """Delete one event for good, with its media, documents and report.
 
-    Shared by the Dean's single and bulk delete and the superadmin's delete, so
-    all of them remove the same things and leave the same record. Returns
+    The superadmin's delete. (The Dean's delete only removes an event from
+    the Dean's view: dean_remove_event.) Returns
     False when the event was already gone (a concurrent delete). Teachers
     deleting their own unapproved events keep their own route.
     """
@@ -1897,67 +1980,60 @@ def dean_bulk_delete_events(
         default=None
     ),
 ):
-    """Delete the events the Dean selected ("Select All Events"), permanently.
+    """Remove the events the Dean selected ("Select All Events") from the
+    Dean's view, as dean_remove_event does one at a time.
 
-    Each id gets its own outcome: deleted, or not found (unknown, a draft --
-    which a Dean never sees -- or already removed). Nothing is deleted that a
-    Dean could not delete one at a time, and the batch is one audit entry.
+    Each id gets its own outcome: deleted (removed from the Dean's view),
+    waiting (still waiting for the Dean's decision, so left in place), or not
+    found (unknown, a draft -- which a Dean never sees -- or already removed).
+    The batch is one audit entry.
     """
     user = get_current_user(authorization)
     check_dean(user)
 
     found, results = _resolve_dean_events(payload.event_ids)
 
-    # One query for the events and one per related collection, whatever the
-    # selection size -- rather than a lookup, a delete and a cascade of
-    # queries per event. Stored files are still removed one by one: object
-    # storage deletes them individually.
-    deleted_ids: set[str] = set()
-    if found:
-        events_to_del = [
-            doc for doc in found
-            if doc.get("_source_collection") == "events" or (doc.get("status") != "recorded" and not doc.get("owner_id"))
-        ]
-        managed_to_del = [
-            doc for doc in found
-            if doc.get("_source_collection") == "managed_events" or doc.get("status") == "recorded" or doc.get("owner_id")
-        ]
-
-        if events_to_del:
-            ids = [str(doc["_id"]) for doc in events_to_del]
-            events.delete_many({"_id": {"$in": [doc["_id"] for doc in events_to_del]}})
-            delete_events_cascade(ids)
-            deleted_ids.update(ids)
-
-        if managed_to_del:
-            m_ids = [str(doc["_id"]) for doc in managed_to_del]
-            m_oids = [doc["_id"] for doc in managed_to_del]
-            managed_events.delete_many({"_id": {"$in": m_oids}})
-            for collection in (managed_event_media, managed_event_documents):
-                for row in collection.find({"event_id": {"$in": m_ids}}):
-                    delete_stored(row)
-                collection.delete_many({"event_id": {"$in": m_ids}})
-            try:
-                event_reports.delete_many({"event_id": {"$in": m_ids}})
-            except Exception:
-                pass
-            deleted_ids.update(m_ids)
-
-        logger.warning(
-            "events_bulk_hard_deleted count=%d by=%s role=%s", len(deleted_ids), user.get("id"), user.get("role")
+    # One update per collection, whatever the selection size. Filtered again
+    # on "not removed, not waiting", so an event resubmitted meanwhile stays
+    # in the Dean's queue.
+    now = utc_now()
+    now = now.replace(microsecond=now.microsecond // 1000 * 1000)  # as MongoDB stores it
+    stamp = {"$set": {"dean_removed_at": now, "dean_removed_by": user.get("id")}}
+    removable = [doc for doc in found if doc.get("status") not in DEAN_REVIEWABLE_STATUSES]
+    removed_ids: set[str] = set()
+    for collection, name in ((events, "events"), (managed_events, "managed_events")):
+        oids = [doc["_id"] for doc in removable if doc.get("_source_collection") == name]
+        if not oids:
+            continue
+        result = collection.update_many(
+            {"_id": {"$in": oids}, "dean_removed_at": None, "status": {"$nin": list(DEAN_REVIEWABLE_STATUSES)}},
+            stamp,
         )
+        if result.matched_count == len(oids):
+            removed_ids.update(str(oid) for oid in oids)
+        else:  # some changed meanwhile: count only the ones this request removed
+            removed_ids.update(
+                str(row["_id"]) for row in collection.find({"_id": {"$in": oids}, "dean_removed_at": now}, {"_id": 1})
+            )
+    if removed_ids:
+        logger.info("events_bulk_removed_for_dean count=%d by=%s", len(removed_ids), user.get("id"))
 
     for doc in found:
+        if doc.get("status") in DEAN_REVIEWABLE_STATUSES:
+            outcome = "waiting"
+        else:
+            outcome = "deleted" if str(doc["_id"]) in removed_ids else "not_found"
         results.append({
             "event_id": str(doc["_id"]),
-            "status": "deleted" if str(doc["_id"]) in deleted_ids else "not_found",
+            "status": outcome,
             "event_name": doc.get("event_name"),
         })
 
     deleted = [r for r in results if r["status"] == "deleted"]
+    waiting = [r for r in results if r["status"] == "waiting"]
     log_audit_event(
         actor=user,
-        action="events_bulk_deleted",
+        action="events_bulk_removed_by_dean",
         target_type="events",
         details={
             "requested_count": len(results),
@@ -1966,13 +2042,20 @@ def dean_bulk_delete_events(
         },
     )
 
+    message = f"{len(deleted)} event{'s' if len(deleted) != 1 else ''} removed from your list."
+    if waiting:
+        message += (
+            f" {len(waiting)} still waiting for your decision {'was' if len(waiting) == 1 else 'were'}"
+            " left in place: approve or reject them first."
+        )
     return {
         "success": True,
         "requested_count": len(results),
         "deleted_count": len(deleted),
-        "not_found_count": len(results) - len(deleted),
+        "waiting_count": len(waiting),
+        "not_found_count": len(results) - len(deleted) - len(waiting),
         "results": results,
-        "message": f"{len(deleted)} event{'s' if len(deleted) != 1 else ''} deleted permanently.",
+        "message": message,
     }
 
 
@@ -1996,6 +2079,7 @@ def _resolve_dean_events(raw_ids: list[str], extra: dict | None = None) -> tuple
     found = list(events.find({
         "_id": {"$in": list(wanted)},
         "status": {"$ne": "draft"},
+        "dean_removed_at": None,
         **(extra or {}),
     })) if wanted else []
     for doc in found:
@@ -2007,6 +2091,7 @@ def _resolve_dean_events(raw_ids: list[str], extra: dict | None = None) -> tuple
             m_found = list(managed_events.find({
                 "_id": {"$in": missing_oids},
                 "status": {"$ne": "draft"},
+                "dean_removed_at": None,
                 **(extra or {}),
             }))
             for doc in m_found:
@@ -2198,7 +2283,7 @@ def update_event_stage(
             title=f"Event {stage_text}",
             message=(
                 f'Your "{staged_event.get("event_name", "event")}"'
-                f" event was {stage_text} by the Dean."
+                f" event was {stage_text} by the Director."
             ),
             data={
                 "event_name": staged_event.get("event_name", ""),
@@ -2319,13 +2404,14 @@ def get_teacher_events(
             start_date=start_date, end_date=end_date, skip=skip, limit=limit or 25,
         )
     if reminders:
-        # The reminder engine only uses today/tomorrow, excluding draft and
-        # rejected events. Preserve description metadata for its time label.
+        # Only an older page still asks: the current one no longer builds
+        # event-day reminders (events are recorded after they happen). Kept
+        # for those pages, without the events that are not going ahead.
         from app.schemas.events import campus_now
         today = campus_now().date()
         rows = serialize_many(events.find({
             **scope, "event_date": {"$in": [today.isoformat(), (today + timedelta(days=1)).isoformat()]},
-            "status": {"$nin": ["draft", "rejected"]},
+            "status": {"$nin": ["draft", "rejected", "revoked"]},
         }, {"event_name": 1, "event_date": 1, "location": 1, "status": 1, "description": 1}))
         return {"success": True, "events": rows, "total": len(rows), "count": len(rows)}
 
@@ -2500,7 +2586,8 @@ def export_teacher_events_filtered(
 def export_teacher_events(payload: EventExportRequest, authorization: str | None = Header(default=None)):
     user = get_current_user(authorization)
     require_role(user, "teacher")
-    content = own_events_workbook(events, {"teacher_id": user["id"]}, payload.event_ids, user)
+    # Archived events are not in My Events, so they are not in its download either.
+    content = own_events_workbook(events, {"teacher_id": user["id"], "archived_at": None}, payload.event_ids, user)
     return xlsx_response(content, stamped("my-events"))
 
 
@@ -2574,7 +2661,7 @@ def create_teacher_event(
         "message": (
             "Draft saved"
             if payload.save_as_draft
-            else "Event submitted successfully for Dean approval"
+            else "Event submitted successfully for Director approval"
         ),
         "event": serialize(document),
     }
@@ -2673,6 +2760,8 @@ def update_teacher_event(
         # are not steps anyone needs to see in the trail.
     else:
         changes["status"] = "pending"
+        # Back in the queue, so back in the Dean's view if the Dean removed it.
+        changes["dean_removed_at"] = None
         # An edit while waiting keeps the event's place in the queue.
         if not already_queued or not event.get("submitted_at"):
             changes["submitted_at"] = utc_now()
@@ -2739,11 +2828,9 @@ def delete_teacher_event(
 
     event = find_teacher_event_or_404(event_id, user["id"])
 
-    if event.get("status") not in TEACHER_EDITABLE_STATUSES:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="An approved event can no longer be deleted."
-        )
+    refusal = teacher_delete_refusal(event)
+    if refusal:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=refusal)
 
     # Remove the event itself first, and only if it still has the status just
     # checked, so a Dean's approval in between cannot be deleted away.
@@ -2854,16 +2941,18 @@ def teacher_bulk_delete(
     authorization: str | None = Header(default=None),
 ):
     """Delete the selected events that are still the teacher's to delete --
-    drafts and events not yet approved -- with their files. Approved events
-    are reported as skipped, as a single delete refuses them."""
+    drafts and refused events -- with their files. The rest (waiting for the
+    Dean, approved, archived) are reported as skipped with the reason, as a
+    single delete refuses them."""
     user = get_current_user(authorization)
     require_role(user, "teacher")
 
     own, results = _own_events_in_order(payload.event_ids, user["id"])
     for event in own:
         row = {"event_id": str(event["_id"]), "event_name": event.get("event_name")}
-        if event.get("status") not in TEACHER_EDITABLE_STATUSES:
-            results.append({**row, "status": "skipped", "reason": "An approved event can no longer be deleted."})
+        refusal = teacher_delete_refusal(event)
+        if refusal:
+            results.append({**row, "status": "skipped", "reason": refusal})
             continue
         # Filtered on the status just read, like the single delete, so an
         # approval landing in between is never deleted away.
@@ -2900,7 +2989,7 @@ def teacher_resubmit_event(
     # Only an event that is out of the queue can be (re)submitted; resubmitting
     # one that is already waiting would just notify every Dean again.
     if previous_status not in RESUBMITTABLE_STATUSES:
-        raise conflict("This event is already waiting for the Dean's review.")
+        raise conflict("This event is already waiting for the Director's review.")
 
     # Same evidence rule as editing-and-submitting: this route reaches the
     # Dean's queue too, and without the check a draft with nothing attached
@@ -2930,6 +3019,8 @@ def teacher_resubmit_event(
             "revocation_reason": None,
             "revoked_at": None,
             "submitted_at": utc_now(),
+            # Back in the queue, so back in the Dean's view if the Dean removed it.
+            "dean_removed_at": None,
         },
         history=new_history_entry(
             action=action,
@@ -3025,8 +3116,9 @@ def _ensure_direct_upload_fits(
 
 
 def _event_still_editable(event: dict) -> bool:
+    """Still in its owner's hands after a write: not approved, not archived."""
     return bool(events.find_one(
-        {"_id": event["_id"], "status": {"$in": list(TEACHER_EDITABLE_STATUSES)}},
+        {"_id": event["_id"], "status": {"$in": list(TEACHER_EDITABLE_STATUSES)}, "archived_at": None},
         {"_id": 1},
     ))
 
@@ -3064,7 +3156,7 @@ def _record_upload(
     if not _event_still_editable(event):
         roll_back()
         raise conflict(
-            "This event was approved or deleted while the file was uploading, "
+            "This event was approved, archived or deleted while the file was uploading, "
             "so the file was not added."
         )
 

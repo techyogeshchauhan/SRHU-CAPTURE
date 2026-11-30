@@ -52,19 +52,19 @@ const STAGES = [
     status: "pending",
     label: "Pending review",
     who: "Teacher",
-    body: "Submitting sends the proposal straight to the Dean's review queue, with everything attached.",
+    body: "Submitting sends the proposal straight to the Director's review queue, with everything attached.",
   },
   {
     status: "approved",
     label: "Approved",
-    who: "Dean",
-    body: "The Dean reads the proposal and approves it — or rejects it with feedback the teacher can act on and resubmit.",
+    who: "Director",
+    body: "The Director reads the proposal and approves it — or rejects it with feedback the teacher can act on and resubmit.",
   },
   {
     status: "completed",
     label: "Completed",
-    who: "Dean",
-    body: "The Dean closes the event. Its full history stays on record, and a report can be generated.",
+    who: "Director",
+    body: "The Director closes the event. Its full history stays on record, and a report can be generated.",
   },
 ];
 
@@ -73,7 +73,7 @@ const ROLES = [
     key: "teacher",
     Icon: IconCalendar,
     role: "Teachers",
-    summary: "Propose events once, with everything the Dean needs to decide.",
+    summary: "Propose events once, with everything the Director needs to decide.",
     points: [
       "Date, time, venue, department and coordinator",
       "Photos, videos and supporting documents",
@@ -84,7 +84,7 @@ const ROLES = [
   {
     key: "dean",
     Icon: IconCheckCircle,
-    role: "Deans",
+    role: "Directors",
     summary: "Work one review queue instead of chasing email threads.",
     points: [
       "Every pending proposal in one list",
@@ -99,8 +99,8 @@ const ROLES = [
     role: "Super Admins",
     summary: "Keep the accounts the rest of the portal depends on.",
     points: [
-      "Create Dean accounts; the temporary password is emailed",
-      "Promote a teacher to Dean, or step a Dean back",
+      "Create Director accounts; the temporary password is emailed",
+      "Promote a teacher to Director, or step a Director back",
       "Review and remove accounts",
       "See accounts by role and events awaiting a decision",
     ],
@@ -111,7 +111,7 @@ const FEATURES = [
   {
     Icon: IconFilm,
     title: "Photos and videos",
-    body: "Images open full size and videos play right in the portal — for the teacher and the Dean.",
+    body: "Images open full size and videos play right in the portal — for the teacher and the Director.",
   },
   {
     Icon: IconFileText,
@@ -131,7 +131,7 @@ const FEATURES = [
   {
     Icon: IconShield,
     title: "Role-based access",
-    body: "Teacher, Dean and Super Admin views stay separate, on verified university email.",
+    body: "Teacher, Director and Super Admin views stay separate, on verified university email.",
   },
   {
     Icon: IconImagePlus,
@@ -363,7 +363,7 @@ export default function Landing() {
                 </li>
                 <li className="chip max-w-full whitespace-normal">
                   <IconUsers />
-                  One review queue for Deans
+                  One review queue for Directors
                 </li>
                 <li className="chip chip-ember max-w-full whitespace-normal">
                   <IconShield />
@@ -395,7 +395,7 @@ export default function Landing() {
               >
                 {[
                   ["Teachers", ROLE_TRACK.teacher],
-                  ["Deans", ROLE_TRACK.dean],
+                  ["Directors", ROLE_TRACK.dean],
                   ["Super Admins", ROLE_TRACK.superadmin],
                 ].map(([label, track]) => (
                   <li key={label} className="badge" style={{ "--track": track }}>

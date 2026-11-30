@@ -14,7 +14,7 @@ import {
 } from "../../components/teacher/icons";
 
 const BULLETS = [
-  "Role-segregated faculty and Dean authorization",
+  "Role-segregated faculty and Director authorization",
   "Structured event proposal and document approval pipeline",
   "Real-time status tracking across departments",
 ];
@@ -172,7 +172,7 @@ function Login() {
       eyebrow="Administrative portal"
       title="Manage campus events with"
       accent="clarity."
-      blurb="A unified institutional platform for faculty event submissions, Dean review workflows, and status tracking across Swami Rama Himalayan University."
+      blurb="A unified institutional platform for faculty event submissions, Director review workflows, and status tracking across Swami Rama Himalayan University."
       bullets={BULLETS}
       formTitle="Welcome back"
       formSubtitle="Sign in with your authorized institutional credentials."

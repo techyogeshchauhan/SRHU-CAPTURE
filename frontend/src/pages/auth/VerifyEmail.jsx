@@ -196,7 +196,7 @@ function VerifyEmail() {
 
             <p className="text-sm text-muted">
               {status === "success"
-                ? "You can start submitting events for Dean approval right away."
+                ? "You can start submitting events for Director approval right away."
                 : "Continue to your account whenever you are ready."}
             </p>
           </div>

@@ -18,8 +18,8 @@ import { downloadResearchCv, exportFacultySummary, exportResearch, researchFacul
  * Research faculty-wise: every faculty member with research, how much of
  * each kind they have, and their records to open or download.
  *
- * - Event Manager: what they have recorded.
- * - Dean (`dean`): what the Event Manager has submitted -- the same records
+ * - Event Manager: the accepted (verified) records.
+ * - Dean (`dean`): the Event Manager's accepted research -- the same records
  *   the Dean's research page lists, under its period filter when linked from it.
  */
 export default function ResearchFaculty({ dean = false, embedded = false, queryOverride, onSelectFaculty }) {
@@ -83,8 +83,8 @@ export default function ResearchFaculty({ dean = false, embedded = false, queryO
     }
   };
 
-  // The records the counts are made of: the Event Manager's recorded ones,
-  // the Dean's Event Manager submissions.
+  // The records the counts are made of: the Event Manager's verified ones,
+  // the Dean's Event Manager list.
   const status = embedded ? query.status : dean ? "event_manager" : "verified";
   const recordsOf = (row) => {
     const params = new URLSearchParams({ faculty: row.faculty_id });

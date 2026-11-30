@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { apiJson } from "../../services/api";
 import { useOriginState } from "../../hooks/useOriginState";
 import { fetchCurrentUser, signOut } from "../../services/auth";
-import { canTeacherEditEvent, getRefusalReason } from "../../utils/constants";
+import { canTeacherDeleteEvent, canTeacherEditEvent, getRefusalReason, getStatusBucket } from "../../utils/constants";
 import {
   getTeacherDrafts,
   deleteTeacherDraft,
@@ -623,9 +623,14 @@ function RowActions({ item, onDuplicate, onDelete, onTrack, originState }) {
     }
   };
   // Editable until the Dean approves it; mirrors TEACHER_EDITABLE_STATUSES in
-  // backend/app/models/documents.py (the server enforces it).
+  // backend/app/models/documents.py (the server enforces it). A teacher
+  // deletes only drafts and refused events (TEACHER_DELETABLE_STATUSES); an
+  // Event Manager's own events stay deletable as before.
   const canEdit = item.isDraft || canTeacherEditEvent(item);
-  const canDelete = item.isDraft || canTeacherEditEvent(item);
+  const canDelete = item.isDraft || (panel.role === "teacher" ? canTeacherDeleteEvent(item) : canTeacherEditEvent(item));
+  const deleteLockReason = getStatusBucket(item.status) === "pending"
+    ? "Waiting for the Director's decision: it cannot be deleted now"
+    : "Approved events cannot be deleted";
 
   const viewTo = item.isDraft
     ? `${panel.base}/create-event?draftId=${item.id}`
@@ -689,7 +694,7 @@ function RowActions({ item, onDuplicate, onDelete, onTrack, originState }) {
         </button>
       ) : (
         <span
-          title="Approved events cannot be deleted"
+          title={deleteLockReason}
           className="icon-btn icon-btn-sm cursor-not-allowed opacity-40"
           aria-hidden="true"
         >

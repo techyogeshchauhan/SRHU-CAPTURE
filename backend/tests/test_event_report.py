@@ -72,7 +72,7 @@ class DescriptionTests(unittest.TestCase):
 
     def test_approval_uses_latest_history_entry(self) -> None:
         self.assertEqual(approval_record(approved_event()), ("Dr. Dean", "18 September 2026"))
-        self.assertEqual(approval_record(approved_event(history=[]))[0], "Dean")
+        self.assertEqual(approval_record(approved_event(history=[]))[0], "Director")
 
 
 class PdfTests(unittest.TestCase):
@@ -137,7 +137,7 @@ class PdfTests(unittest.TestCase):
         self.assertEqual(label.text, "Signed by:")
         self.assertEqual(
             value.text.split("<br/>"),
-            ["Dean", "School of Science and Technology", "Swami Rama Himalayan University"],
+            ["Director", "School of Science and Technology", "Swami Rama Himalayan University"],
         )
 
 

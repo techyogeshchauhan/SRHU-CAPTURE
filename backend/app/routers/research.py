@@ -3,25 +3,29 @@
 Who does what
 -------------
 * **Event Manager** (the primary operator): enters, edits and submits records
-  for any teacher, and sees every record.
+  for any teacher, and sees every teacher's record (not the Dean's own).
 * **Teacher**: the same, for their own records only -- including the ones an
   Event Manager entered for them, which they can also flag as wrong.
-* **Dean**: verifies what teachers submit; asks for changes, rejects, or
-  withdraws a verification. Never on their own record.
+* **Dean** (shown as Director): verifies what the Event Manager and teachers
+  submit; asks for changes, rejects, or withdraws a verification. Never on
+  their own record. The Dean also keeps their own research, through the same
+  author routes as a teacher (``_author`` marks such a request ``as_author``):
+  with no one above them, what they submit is accepted at once (_accept_own).
 
-What the Event Manager submits is *recorded* at once -- accepted without the
-Dean's verification, as the Event Manager's events are. The record is stored
-as ``verified`` with ``verified_by.role == "event_manager"``, so analytics,
-showcases and exports count it like any accepted record, and the Dean has no
-decision to make on it. A teacher's own submission still goes to the Dean.
+Every other submission waits for the Dean, as the Event Manager's events do:
+a record counts as accepted only once the Dean has verified it, and a change
+to a verified record sends it back for verification. Records the Event
+Manager recorded before that rule (``verified`` with ``verified_by.role ==
+"event_manager"``, see recorded_by_manager) stay accepted as they are.
 
 A record belongs to a faculty member (`faculty_id`) and remembers who typed
 it in (`created_by`). Its *outcome* (a patent filed / published / granted)
 and its *verification* (draft / submitted / verified ...) are separate fields
 that are never merged; see app/models/documents.py.
 
-Paths are literal, as in events.py: ``/research/...`` for the two authoring
-roles and ``/dean/research/...`` for the Dean.
+Paths are literal, as in events.py: ``/research/...`` for the authoring roles
+(the Dean too, for their own records) and ``/dean/research/...`` for the
+Dean's review.
 """
 
 from __future__ import annotations
@@ -67,7 +71,7 @@ from app.schemas.research import (
     DeanRemarksRequest,
     RequiredRemarksRequest,
     ResearchBulkDeleteRequest,
-    ResearchBulkRecordRequest,
+    ResearchBulkSubmitRequest,
     ResearchBulkVerifyRequest,
     ResearchCreateRequest,
     ResearchUpdateRequest,
@@ -114,7 +118,12 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Research"])
 
-AUTHOR_ROLES = ("teacher", "event_manager")
+# The Dean authors only their own research (like a teacher), on these routes.
+AUTHOR_ROLES = ("teacher", "event_manager", "dean")
+
+# Whose research the people search and the faculty-wise view cover: teachers,
+# and the Dean (Director) with their own records.
+RESEARCHER_ROLES = ("teacher", "dean")
 
 # The panel each role opens a record in, for links in notifications and email.
 RECORD_PATHS = {
@@ -147,18 +156,26 @@ def _bad_request(message: str) -> HTTPException:
 
 
 def _author(authorization: str | None) -> dict:
-    return require_role(get_current_user(authorization), *AUTHOR_ROLES)
+    """The signed-in author. A Dean here is keeping their own research, not
+    reviewing, so the request is marked ``as_author`` (see _permissions)."""
+    user = require_role(get_current_user(authorization), *AUTHOR_ROLES)
+    return {**user, "as_author": True}
 
 
 def _dean(authorization: str | None) -> dict:
     return require_role(get_current_user(authorization), "dean")
 
 
+def _reviewing(user: dict) -> bool:
+    """A Dean on the review routes -- not a Dean keeping their own research."""
+    return user.get("role") == "dean" and not user.get("as_author")
+
+
 def _scope(user: dict) -> dict:
-    """What an author may see: an Event Manager's remaining records, or a
-    teacher's own records."""
+    """What an author may see: an Event Manager's remaining records -- every
+    teacher's, but not the Dean's own -- or a teacher's (or the Dean's) own."""
     if user.get("role") == "event_manager":
-        return {"manager_removed_at": None}
+        return {"manager_removed_at": None, "created_by_role": {"$ne": "dean"}}
     return {"faculty_id": user["id"]}
 
 
@@ -218,7 +235,9 @@ def _find_for_author(record_id: str, user: dict) -> dict:
 
 def _find_for_dean(record_id: str) -> dict:
     object_id = to_object_id(record_id)
-    record = research_records.find_one({"_id": object_id, "manager_removed_at": None}) if object_id else None
+    record = research_records.find_one(
+        {"_id": object_id, "manager_removed_at": None, "dean_removed_at": None}
+    ) if object_id else None
     # Drafts are the author's business until they are submitted.
     if not record or record.get("verification_status") == "draft":
         raise _not_found()
@@ -448,7 +467,7 @@ def _present(request: Request, records: list[dict], viewer: dict) -> list[dict]:
         item["recorded_by_manager"] = recorded_by_manager(raw)
         item["permissions"] = _permissions(item, viewer)
         item["duplicates"] = duplicates_for(raw, matches)
-        if viewer.get("role") != "dean":
+        if not _reviewing(viewer):
             item["reminders"] = [asdict(reminder) for reminder in reminders_for(raw, today)]
         item.pop("identifiers", None)
     return items
@@ -460,17 +479,18 @@ def _present_one(request: Request, record: dict, viewer: dict) -> dict:
 
 def _permissions(item: dict, viewer: dict) -> dict:
     state = item.get("verification_status")
-    if viewer.get("role") == "dean":
+    if _reviewing(viewer):
         own = viewer.get("id") in (item.get("faculty_id"), item.get("created_by"))
-        recorded = item.get("recorded_by_manager")
         return {
             "own": own,
-            "can_verify": not own and state == "submitted" and not waiting_on_manager(item),
-            # Recorded by the Event Manager, or handled by them since: there is
-            # nothing for the Dean to withdraw.
-            "can_unverify": not own and state == "verified" and not recorded and not handled_by_manager(item),
+            "can_verify": not own and state == "submitted",
+            # Recorded by the Event Manager before the Dean verified every
+            # submission: there is no verification of the Dean's to withdraw.
+            "can_unverify": not own and state == "verified" and not item.get("recorded_by_manager"),
+            # Off the Dean's list only (_remove_for_dean); not while it waits.
+            "can_remove": state != "submitted",
         }
-    if viewer.get("role") == "teacher" and item.get("faculty_id") != viewer.get("id"):
+    if viewer.get("role") != "event_manager" and item.get("faculty_id") != viewer.get("id"):
         # A co-author sees the record in their portfolio; it is not theirs to change.
         return {"can_edit": False, "can_submit": False, "can_delete": False, "can_flag": False, "co_author": True}
     return {
@@ -485,110 +505,25 @@ def _permissions(item: dict, viewer: dict) -> dict:
 
 
 def recorded_by_manager(record: dict) -> bool:
-    """Accepted because the Event Manager submitted it, not by the Dean."""
+    """Accepted by the Event Manager without the Dean: a record recorded
+    before every submission needed the Dean's verification. Nothing records
+    this way any more; such records stay accepted until someone changes them."""
     return record.get("verification_status") == "verified" and (record.get("verified_by") or {}).get("role") == "event_manager"
-
-
-_SUBMISSION_ACTIONS = ("submitted", "resubmitted", "reverification")
-
-
-def latest_submission(record: dict) -> dict | None:
-    """The history entry of the record's latest submission, if any."""
-    for entry in reversed(record.get("history") or []):
-        if entry.get("action") in _SUBMISSION_ACTIONS:
-            return entry
-    return None
-
-
-def handled_by_manager(record: dict) -> bool:
-    """The Event Manager entered the record, or has acted on it since -- an
-    edit, evidence, a submission. Such a record is the Event Manager's: the
-    Dean never verifies, sends back, rejects or withdraws it."""
-    if record.get("created_by_role") == "event_manager":
-        return True
-    return any(entry.get("actor_role") == "event_manager" for entry in record.get("history") or [])
-
-
-def _manager_of(record: dict) -> dict:
-    """The Event Manager behind a record: who entered it, else who last acted on it."""
-    if record.get("created_by_role") == "event_manager":
-        return {"id": record.get("created_by"), "name": record.get("created_by_name"), "role": "event_manager"}
-    for entry in reversed(record.get("history") or []):
-        if entry.get("actor_role") == "event_manager":
-            return {"id": entry.get("actor_id"), "name": entry.get("actor_name"), "role": "event_manager"}
-    return {"id": None, "name": "Event Manager", "role": "event_manager"}
-
-
-def waiting_on_manager(record: dict) -> bool:
-    """Waiting for verification although the Event Manager has handled it:
-    a submission made before Event Manager submissions were recorded
-    directly, or a teacher's submission the Event Manager then worked on.
-    Never the Dean's to decide; it is recorded instead (_settle_for_manager)."""
-    return record.get("verification_status") == "submitted" and handled_by_manager(record)
-
-
-def record_waiting_manager_submissions(*, apply: bool = True) -> list[dict]:
-    """Record every Event Manager submission still waiting for the Dean.
-
-    Run at startup (main.lifespan), so records submitted before direct
-    recording leave the Dean's queue without anyone running a script; also
-    behind scripts/record_event_manager_research.py. Idempotent. A teacher's
-    submission is never touched. Returns the records it found.
-    """
-    found = [r for r in research_records.find({"verification_status": "submitted"}) if waiting_on_manager(r)]
-    if not apply:
-        return found
-    for record in found:
-        _record_for_manager(record)
-    return found
-
-
-def _record_for_manager(record: dict) -> bool:
-    """Take a waiting record the Event Manager has handled out of the Dean's
-    queue: recorded, accepted on the Event Manager's behalf."""
-    manager = _manager_of(record)
-    now = utc_now()
-    result = research_records.update_one(
-        # Re-checked in the filter, so a record decided meanwhile is left alone.
-        {"_id": record["_id"], "verification_status": "submitted"},
-        {
-            "$set": {
-                "verification_status": "verified",
-                "verified_at": now,
-                "verified_by": manager,
-                "verified_snapshot": _snapshot(record),
-                "dean_remarks": None,
-                "updated_at": now,
-            },
-            "$push": {"history": new_history_entry(
-                action="recorded",
-                status="verified",
-                from_status="submitted",
-                actor=manager,
-                note="Recorded by the Event Manager; research the Event Manager handles does not need Dean verification.",
-            )},
-        },
-    )
-    return bool(result.matched_count)
-
-
-def _settle_for_manager(record: dict) -> None:
-    """After a change: if the record is waiting for the Dean although the
-    Event Manager has now handled it, record it instead."""
-    fresh = research_records.find_one({"_id": record["_id"]})
-    if fresh and waiting_on_manager(fresh):
-        _record_for_manager(fresh)
 
 
 def can_delete(record: dict, user: dict) -> bool:
     """Who may delete what.
 
-    Anyone with the record: a draft or a rejected record. The Event Manager,
-    who records without review, also: a record sent back for changes and
-    anything they recorded. A teacher's submission with the Dean, or a record
-    the Dean verified, is never deleted from here -- it is the Dean's.
+    Anyone with the record: a draft or a rejected record. The Event Manager
+    also: a record sent back for changes, and one they recorded before the
+    Dean verified every submission. A record waiting for the Dean, or one the
+    Dean verified, is never deleted from here -- it is the Dean's. The Dean,
+    keeping their own research (_scope pins it to theirs), deletes any of it:
+    no one else decides on it.
     """
     state = record.get("verification_status")
+    if user.get("role") == "dean":
+        return True
     if state in RESEARCH_DELETABLE_STATUSES:
         return True
     if user.get("role") != "event_manager":
@@ -596,22 +531,15 @@ def can_delete(record: dict, user: dict) -> bool:
     return state == "changes_requested" or recorded_by_manager(record)
 
 
-def _keeps_acceptance(record: dict, user: dict) -> bool:
-    """Whether a change by `user` leaves an accepted record accepted.
-
-    The Event Manager records without review, so their own changes do not
-    send anything to the Dean; nor does a teacher's change to a record the
-    Event Manager has handled, which is never the Dean's to decide. Any other
-    change to an accepted record goes back to the Dean.
-    """
-    return record.get("verification_status") == "verified" and (
-        user.get("role") == "event_manager" or handled_by_manager(record)
-    )
+def _keeps_own_acceptance(record: dict, user: dict) -> bool:
+    """The Dean changing their own accepted record: it stays accepted (there
+    is no one to send it back to), and what was accepted is refreshed to it."""
+    return user.get("role") == "dean" and record.get("verification_status") == "verified"
 
 
 def _refresh_snapshot(record: dict) -> None:
-    """After the Event Manager changes an accepted record, what was accepted
-    is the record as it now stands."""
+    """After the Dean changes their own accepted record, what was accepted is
+    the record as it now stands."""
     fresh = research_records.find_one({"_id": record["_id"]})
     if fresh:
         research_records.update_one({"_id": record["_id"]}, {"$set": {"verified_snapshot": _snapshot(fresh)}})
@@ -642,7 +570,7 @@ def _search_clause(q: str | None, *, include_people: bool) -> dict | None:
         ids = [
             str(person["_id"])
             for person in users.find(
-                {"role": "teacher", "$or": [{"name": pattern}, {"email": pattern}]},
+                {"role": {"$in": list(RESEARCHER_ROLES)}, "$or": [{"name": pattern}, {"email": pattern}]},
                 {"_id": 1},
             )
         ]
@@ -828,12 +756,16 @@ def list_faculty(
     q: str | None = Query(default=None, max_length=80),
     limit: int = Query(default=20, ge=1, le=50),
 ):
-    """Teachers an Event Manager can enter research for."""
+    """Teachers to name on a record: the one an Event Manager enters research
+    for, and the other teachers who worked on it -- which a teacher (or the
+    Director, for their own research) names too. Adding a teacher who has no
+    account stays the Event Manager's (POST /research/faculty)."""
     user = _author(authorization)
-    if user.get("role") != "event_manager":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only an Event Manager picks the faculty member.")
 
     query: dict = {"role": "teacher", "is_active": {"$ne": False}}
+    if user.get("role") != "event_manager":
+        # An author is on their own record already, never their own co-author.
+        query["_id"] = {"$ne": to_object_id(user["id"])}
     text = (q or "").strip()
     if text:
         pattern = {"$regex": re.escape(text), "$options": "i"}
@@ -883,7 +815,7 @@ def add_faculty(payload: DeanCreateTeacherRequest, authorization: str | None = H
     if existing:
         if existing.get("role") == "teacher" and not existing.get("removed_at"):
             if existing.get("is_active") is False:
-                raise _conflict("This teacher's account is deactivated. Ask the Dean to activate it first.")
+                raise _conflict("This teacher's account is deactivated. Ask the Director to activate it first.")
             return JSONResponse(status_code=status.HTTP_200_OK, content={
                 "success": True,
                 "existing": True,
@@ -939,11 +871,11 @@ def add_faculty(payload: DeanCreateTeacherRequest, authorization: str | None = H
     if invite["status"] == "sent":
         message = f"{name} was added and invited to set a password."
     elif invite["status"] == "failed":
-        message = f"{name} was added, but the invitation could not be sent: {invite['reason']} The Dean can resend it from Teachers."
+        message = f"{name} was added, but the invitation could not be sent: {invite['reason']} The Director can resend it from Teachers."
     elif invite["reason"]:
         message = f"{name} was added. {invite['reason']}"
     else:
-        message = f"{name} was added. The Dean can invite them from Teachers whenever they should sign in."
+        message = f"{name} was added. The Director can invite them from Teachers whenever they should sign in."
     return {"success": True, "existing": False, "message": message, "faculty": _faculty_card(document), "invite": invite}
 
 
@@ -1075,16 +1007,17 @@ def bulk_delete_records(payload: ResearchBulkDeleteRequest, authorization: str |
     }
 
 
-@router.post("/research/records/bulk-record")
-def bulk_record_records(
-    payload: ResearchBulkRecordRequest,
-    request: Request,
+@router.post("/research/records/bulk-record", deprecated=True)
+@router.post("/research/records/bulk-submit")
+def bulk_submit_records(
+    payload: ResearchBulkSubmitRequest,
     authorization: str | None = Header(default=None),
 ):
-    """Record several Event Manager submissions in one action. Each record
-    is checked independently; incomplete records are reported and skipped."""
+    """Send several of the Event Manager's records to the Dean in one action.
+    Each record is checked independently; incomplete records are reported and
+    skipped. /bulk-record is a compatibility alias for an open older page."""
     user = _manager(authorization)
-    recorded: list[str] = []
+    submitted: list[str] = []
     skipped: list[dict] = []
     for record_id in dict.fromkeys(payload.ids):
         object_id = to_object_id(record_id)
@@ -1094,7 +1027,8 @@ def bulk_record_records(
             continue
         current = record.get("verification_status")
         if current not in RESEARCH_SUBMITTABLE_STATUSES:
-            skipped.append({"id": record_id, "title": record.get("title"), "reason": "This record is no longer ready to be recorded."})
+            reason = "Already waiting for the Director." if current == "submitted" else "Already verified."
+            skipped.append({"id": record_id, "title": record.get("title"), "reason": reason})
             continue
         if get_category(record.get("category")) is None:
             skipped.append({"id": record_id, "title": record.get("title"), "reason": "This research category is no longer available."})
@@ -1104,21 +1038,22 @@ def bulk_record_records(
             skipped.append({
                 "id": record_id,
                 "title": record.get("title"),
-                "reason": "Fill in before recording: " + ", ".join(missing) + ".",
+                "reason": "Fill in before submitting: " + ", ".join(missing) + ".",
             })
             continue
         try:
-            _record_directly(request, record, current, user)
-            recorded.append(record_id)
+            _send_to_dean(record, current, user)
+            submitted.append(record_id)
         except HTTPException as error:
             skipped.append({"id": record_id, "title": record.get("title"), "reason": error.detail})
 
-    logger.info("research_bulk_recorded count=%d skipped=%d by=%s", len(recorded), len(skipped), user.get("id"))
+    logger.info("research_bulk_submitted count=%d skipped=%d by=%s", len(submitted), len(skipped), user.get("id"))
     return {
         "success": True,
-        "message": f"{len(recorded)} research record{'s' if len(recorded) != 1 else ''} recorded"
+        "message": f"{len(submitted)} research record{'s' if len(submitted) != 1 else ''} sent to the Director for verification"
         + (f", {len(skipped)} skipped" if skipped else "") + ".",
-        "recorded": recorded,
+        "submitted": submitted,
+        "recorded": submitted,  # what an older page reads
         "skipped": skipped,
     }
 
@@ -1148,14 +1083,12 @@ def create_record(
             )
         faculty_id = user["id"]
         faculty = None
-    if payload.co_faculty_ids and user.get("role") != "event_manager":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the Event Manager names co-authors.")
+    # Research is often several teachers' work: every author names the other
+    # SRHU teachers on it, and (journal / conference) each one's authorship.
     co_faculty_ids = _co_authors_or_400(payload.co_faculty_ids, faculty_id)
 
     outcome = _outcome_or_400(category, payload.outcome_status)
     details, _ = _clean_or_400(category, payload.details, outcome)
-    if payload.authorship_by_faculty is not None and user.get("role") != "event_manager":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the Event Manager assigns authorship roles.")
     roles = _publication_authorship(category, payload.authorship_by_faculty, faculty_id, co_faculty_ids, details)
 
     document = new_research_record_document(
@@ -1225,6 +1158,7 @@ def _send_back_if_verified(record: dict, changes: dict) -> str:
         return "updated"
     changes["verification_status"] = "submitted"
     changes["submitted_at"] = utc_now()
+    changes["dean_removed_at"] = None  # back in the queue, so back in the Dean's view
     return "reverification"
 
 
@@ -1257,9 +1191,9 @@ def update_record(
         changes["academic_year"] = academic_year_of(fields["record_date"])
     if "link" in fields:
         changes["link"] = fields["link"]
+    # Whoever may edit the record (its own teacher, the Director with their
+    # own, the Event Manager) names its other teachers and their authorship.
     if fields.get("co_faculty_ids") is not None:
-        if user.get("role") != "event_manager":
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the Event Manager names co-authors.")
         changes["co_faculty_ids"] = _co_authors_or_400(fields["co_faculty_ids"], record.get("faculty_id"))
 
     outcome = record.get("outcome_status")
@@ -1271,8 +1205,6 @@ def update_record(
     if "details" in fields:
         changes["details"], _ = _clean_or_400(category, fields["details"], outcome, record.get("details"))
 
-    if fields.get("authorship_by_faculty") is not None and user.get("role") != "event_manager":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the Event Manager assigns authorship roles.")
     if fields.get("authorship_by_faculty") is not None or "authorship_by_faculty" in record:
         co_ids = changes.get("co_faculty_ids", record.get("co_faculty_ids") or [])
         roles = fields.get("authorship_by_faculty")
@@ -1299,7 +1231,7 @@ def update_record(
     if not changes:
         return {"success": True, "message": "Nothing changed", "record": _present_one(request, record, user)}
 
-    keep = _keeps_acceptance(record, user)
+    keep = _keeps_own_acceptance(record, user)
     action = "updated" if keep else _send_back_if_verified(record, changes)
     changes["updated_at"] = utc_now()
     entry = new_history_entry(
@@ -1316,7 +1248,6 @@ def update_record(
         raise _conflict("This record was changed by someone else. Reload it to see their changes.")
     if keep:
         _refresh_snapshot(record)
-    _settle_for_manager(record)
 
     if action == "reverification":
         _notify_deans(
@@ -1330,7 +1261,7 @@ def update_record(
 
     return {
         "success": True,
-        "message": "Sent back to the Dean for verification" if action == "reverification" else "Research record updated",
+        "message": "Sent back to the Director for verification" if action == "reverification" else "Research record updated",
         "record": _present_one(request, _reload(record), user),
     }
 
@@ -1365,7 +1296,7 @@ def submit_record(record_id: str, request: Request, authorization: str | None = 
 
     if current not in RESEARCH_SUBMITTABLE_STATUSES:
         if current == "submitted":
-            raise _conflict("This record is already waiting for the Dean.")
+            raise _conflict("This record is already waiting for the Director.")
         raise _conflict("This record has already been verified.")
 
     missing = _missing_for_submission(record)
@@ -1373,19 +1304,65 @@ def submit_record(record_id: str, request: Request, authorization: str | None = 
         raise _bad_request("Fill in before submitting: " + ", ".join(missing) + ".")
     # No evidence is asked for: research forms no longer take uploads.
 
-    if user.get("role") == "event_manager":
-        return _record_directly(request, record, current, user)
-    # A teacher submitting what the Event Manager entered or worked on: the
-    # Event Manager's research, recorded without the Dean.
-    if handled_by_manager(record):
-        return _record_directly(request, record, current, user, keeper=_manager_of(record))
+    if user.get("role") == "dean":
+        _accept_own(record, current, user)
+        return {
+            "success": True,
+            "message": "Recorded in the research portfolio",
+            "record": _present_one(request, _reload(record), user),
+        }
+    _send_to_dean(record, current, user)
+    return {
+        "success": True,
+        "message": "Sent to the Director for verification",
+        "record": _present_one(request, _reload(record), user),
+    }
 
+
+def _accept_own(record: dict, current: str, user: dict) -> None:
+    """The Dean's own record: accepted at once, as no one is above the Dean
+    to verify it (a Dean never decides on their own record). It joins the
+    research portfolio (FROM_MANAGER) and every figure that counts accepted
+    research. HTTPException (409) when the record changed meanwhile."""
+    now = utc_now()
+    result = research_records.update_one(
+        {"_id": record["_id"], "verification_status": current},
+        {
+            "$set": {
+                "verification_status": "verified",
+                "submitted_at": now,
+                "verified_at": now,
+                "verified_by": {"id": user.get("id"), "name": user.get("name") or user.get("email"), "role": "dean"},
+                "verified_snapshot": _snapshot(record),
+                "dean_remarks": None,
+                "dean_removed_at": None,
+                "updated_at": now,
+            },
+            "$push": {"history": new_history_entry(
+                action="recorded",
+                status="verified",
+                from_status=current,
+                actor=user,
+                note="The Director's own research: accepted on submission.",
+            )},
+        },
+    )
+    if not result.matched_count:
+        raise _conflict("This record was changed by someone else. Reload it to see their changes.")
+
+
+def _send_to_dean(record: dict, current: str, user: dict) -> None:
+    """Queue a record for the Dean's verification -- whoever submits it, the
+    Event Manager or a teacher -- and tell the Deans. A record the Dean took
+    off their list comes back with it. HTTPException (409) when the record
+    changed meanwhile."""
     action = "resubmitted" if record.get("submitted_at") else "submitted"
     now = utc_now()
     result = research_records.update_one(
         {"_id": record["_id"], "verification_status": current},
         {
-            "$set": {"verification_status": "submitted", "submitted_at": now, "updated_at": now},
+            "$set": {"verification_status": "submitted", "submitted_at": now, "updated_at": now,
+                     "dean_removed_at": None},
             "$push": {
                 "history": new_history_entry(action=action, status="submitted", from_status=current, actor=user)
             },
@@ -1399,64 +1376,6 @@ def submit_record(record_id: str, request: Request, authorization: str | None = 
         title="Research resubmitted" if action == "resubmitted" else "Research submitted",
         message=f'{_who(user)} {action} "{record.get("title")}" for verification.',
     )
-    return {
-        "success": True,
-        "message": "Sent to the Dean for verification",
-        "record": _present_one(request, _reload(record), user),
-    }
-
-
-def _record_directly(request: Request, record: dict, current: str, user: dict, *, keeper: dict | None = None) -> dict:
-    """The Event Manager's submission: accepted at once, never queued for the
-    Dean (as the Event Manager's events are recorded without review).
-
-    `keeper` is the Event Manager it is recorded for when a teacher submits a
-    record the Event Manager entered or worked on; by default, the user."""
-    keeper = keeper or user
-    now = utc_now()
-    result = research_records.update_one(
-        {"_id": record["_id"], "verification_status": current},
-        {
-            "$set": {
-                "verification_status": "verified",
-                "submitted_at": now,
-                "verified_at": now,
-                "verified_by": {"id": keeper.get("id"), "name": keeper.get("name") or keeper.get("email"), "role": "event_manager"},
-                "verified_snapshot": _snapshot(record),
-                "dean_remarks": None,
-                "updated_at": now,
-            },
-            "$push": {
-                "history": new_history_entry(
-                    action="recorded",
-                    status="verified",
-                    from_status=current,
-                    actor=user,
-                    note=(
-                        "Recorded by the Event Manager; no Dean verification needed."
-                        if keeper is user
-                        else "Entered by the Event Manager, so recorded without Dean verification."
-                    ),
-                )
-            },
-        },
-    )
-    if not result.matched_count:
-        raise _conflict("This record was changed by someone else. Reload it to see their changes.")
-
-    if record.get("faculty_id") and record.get("faculty_id") != user.get("id"):
-        _notify(
-            record.get("faculty_id"),
-            "research_verified",
-            "Research recorded in your portfolio",
-            f'{_who(user)} recorded "{record.get("title")}" in your research portfolio.',
-            record,
-        )
-    return {
-        "success": True,
-        "message": "Recorded in the research portfolio",
-        "record": _present_one(request, _reload(record), user),
-    }
 
 
 @router.delete("/research/records/{record_id}")
@@ -1468,11 +1387,11 @@ def delete_record(record_id: str, authorization: str | None = Header(default=Non
 
 @router.delete("/dean/research/records/{record_id}")
 def dean_delete_record(record_id: str, authorization: str | None = Header(default=None)):
-    """Permanently remove one non-draft record from the Dean's research view."""
+    """Remove one record from the Dean's research view only (see _remove_for_dean)."""
     user = _dean(authorization)
     record = _find_for_dean(record_id)
-    _delete_record_permanently(record, user)
-    return {"success": True, "message": "Research record deleted"}
+    _remove_for_dean(record, user)
+    return {"success": True, "message": "Research record removed from your list"}
 
 
 @router.post("/dean/research/bulk-delete")
@@ -1480,7 +1399,7 @@ def dean_bulk_delete_records(
     payload: ResearchBulkDeleteRequest,
     authorization: str | None = Header(default=None),
 ):
-    """Delete selected Dean-visible records; report any that changed meanwhile."""
+    """Remove selected records from the Dean's view; report any that could not be."""
     user = _dean(authorization)
     deleted: list[dict] = []
     skipped: list[dict] = []
@@ -1488,18 +1407,48 @@ def dean_bulk_delete_records(
         record = None
         try:
             record = _find_for_dean(record_id)
-            _delete_record_permanently(record, user)
+            _remove_for_dean(record, user)
             deleted.append({"id": record_id, "title": record.get("title")})
         except HTTPException as error:
             skipped.append({"id": record_id, "title": record.get("title") if record else None, "reason": error.detail})
 
     return {
         "success": True,
-        "message": f"{len(deleted)} research record{'s' if len(deleted) != 1 else ''} deleted"
+        "message": f"{len(deleted)} research record{'s' if len(deleted) != 1 else ''} removed from your list"
         + (f", {len(skipped)} skipped" if skipped else "."),
         "deleted": deleted,
         "skipped": skipped,
     }
+
+
+def _remove_for_dean(record: dict, user: dict) -> None:
+    """The Dean's delete: the record leaves every Dean list, figure and
+    export, and stays exactly as it is for the Event Manager and the teacher
+    -- nothing is deleted, and they are not told. A record waiting for the
+    Dean must be decided first, or it would wait for nobody. If it is
+    submitted again later, it comes back to the Dean (_send_to_dean)."""
+    state = record.get("verification_status")
+    if state == "submitted":
+        raise _conflict("This record is waiting for your verification. Verify, send back or reject it first.")
+    result = research_records.update_one(
+        # Filtered on the state that was checked, so a record resubmitted
+        # meanwhile is not taken out of the Dean's queue.
+        {"_id": record["_id"], "verification_status": state, "dean_removed_at": None},
+        {"$set": {
+            "dean_removed_at": utc_now(),
+            "dean_removed_by": {"id": user.get("id"), "name": user.get("name") or user.get("email")},
+        }},
+    )
+    if not result.matched_count:
+        raise _conflict("This record was changed by someone else. Reload it to see their changes.")
+    log_audit_event(
+        actor=user,
+        action="research_removed_by_dean",
+        target_type="research_record",
+        target_id=str(record["_id"]),
+        details={"title": record.get("title"), "category": record.get("category"),
+                 "faculty_id": record.get("faculty_id"), "status": state},
+    )
 
 
 def _delete_record(record: dict, user: dict) -> None:
@@ -1512,7 +1461,7 @@ def _delete_record(record: dict, user: dict) -> None:
     state = record.get("verification_status")
     if not can_delete(record, user):
         if user.get("role") == "event_manager":
-            raise _conflict("A record waiting for the Dean, or verified by the Dean, cannot be deleted.")
+            raise _conflict("A record waiting for the Director, or verified by the Director, cannot be deleted.")
         raise _conflict("Only a draft or a rejected record can be deleted.")
 
     _delete_record_permanently(record, user)
@@ -1666,7 +1615,7 @@ def add_evidence(
 
     changes: dict = {"updated_at": utc_now()}
     action = "evidence_added"
-    keep = _keeps_acceptance(record, user)
+    keep = _keeps_own_acceptance(record, user)
     if record.get("verification_status") == "verified" and not keep:
         _send_back_if_verified(record, changes)
         action = "reverification"
@@ -1691,7 +1640,6 @@ def add_evidence(
     # upload pushed the record over its budget is the one taken back out.
     if keep:
         _refresh_snapshot(record)
-    _settle_for_manager(record)
     fresh = _reload(record)
     if _evidence_bytes(fresh) > max_bytes:
         research_records.update_one({"_id": record["_id"]}, {"$pull": {"evidence": {"id": entry["id"]}}})
@@ -1732,7 +1680,7 @@ def remove_evidence(
 
     changes: dict = {"updated_at": utc_now()}
     action = "evidence_removed"
-    keep = _keeps_acceptance(record, user)
+    keep = _keeps_own_acceptance(record, user)
     if state == "verified" and not keep:
         _send_back_if_verified(record, changes)
         action = "reverification"
@@ -1755,7 +1703,6 @@ def remove_evidence(
     delete_stored(entry)
     if keep:
         _refresh_snapshot(record)
-    _settle_for_manager(record)
 
     if action == "reverification":
         _notify_deans(
@@ -1775,35 +1722,66 @@ def remove_evidence(
 # DEAN
 # ============================================================
 
-DEAN_VISIBLE = {"verification_status": {"$ne": "draft"}, "manager_removed_at": None}
+# What the Dean sees: no drafts, and nothing the Dean removed from their view
+# (dean_removed_at, see _remove_for_dean) -- in every list, count and export.
+DEAN_VISIBLE = {"verification_status": {"$ne": "draft"}, "manager_removed_at": None, "dean_removed_at": None}
 DEAN_STATUSES = tuple(s for s in RESEARCH_VERIFICATION_STATUSES if s != "draft")
 
-# What the Event Manager submitted: shown to the Dean as it is, in its own
-# list, with no verification status. The verification lists leave it out.
+# The research portfolio ("Research records", the Dean's default list): the
+# accepted research the Event Manager entered (verified by the Dean, or
+# recorded before every submission needed the Dean) and the Dean's own
+# research. The page's figures and faculty-wise view count it; the "verified"
+# list (teachers' own) leaves it out. Everything still waiting, sent back or
+# rejected is in the verification lists, whoever entered it. The tab keeps its
+# key, "event_manager", for links made before.
 MANAGER_SUBMISSIONS = "event_manager"
+PORTFOLIO_CREATORS = ("event_manager", "dean")
 FROM_MANAGER = {
     "verification_status": "verified",
-    "verified_by.role": "event_manager",
     "manager_removed_at": None,
+    "dean_removed_at": None,
+    # Under $and, so merging a search's own $or never replaces it (dean_query).
+    "$and": [{"$or": [
+        {"verified_by.role": "event_manager"},
+        {"created_by_role": {"$in": list(PORTFOLIO_CREATORS)}},
+    ]}],
 }
-NOT_FROM_MANAGER = {"verified_by.role": {"$ne": "event_manager"}, "manager_removed_at": None}
+VERIFIED_NOT_FROM_MANAGER = {
+    "verification_status": "verified",
+    "verified_by.role": {"$ne": "event_manager"},
+    "created_by_role": {"$nin": list(PORTFOLIO_CREATORS)},
+    "manager_removed_at": None,
+    "dean_removed_at": None,
+}
 
 
 def dean_status_query(wanted: str) -> dict:
-    """The Dean's list filter for a tab: a verification status (without the
-    Event Manager's submissions), the Event Manager's submissions, or all."""
+    """The Dean's list filter for a tab: a verification status (verified
+    without the Event Manager's research), the Event Manager's accepted
+    research, or all."""
     if wanted == "all":
         return dict(DEAN_VISIBLE)
     if wanted == MANAGER_SUBMISSIONS:
         return dict(FROM_MANAGER)
     if wanted not in DEAN_STATUSES:
         raise _bad_request("Unknown status filter.")
-    return {"verification_status": wanted, **NOT_FROM_MANAGER}
+    if wanted == "verified":
+        return dict(VERIFIED_NOT_FROM_MANAGER)
+    return {"verification_status": wanted, "manager_removed_at": None, "dean_removed_at": None}
+
+
+def dean_query(base: dict, wanted: str) -> dict:
+    """`base` (the page's filters) narrowed to one of the Dean's lists. The
+    two $and lists are joined, so neither replaces the other."""
+    query = dict(base)
+    for key, value in dean_status_query(wanted).items():
+        query[key] = [*query.get("$and", []), *value] if key == "$and" else value
+    return query
 
 
 def _dean_counts(base: dict) -> dict:
     counts = {
-        key: research_records.count_documents({**base, **dean_status_query(key)})
+        key: research_records.count_documents(dean_query(base, key))
         for key in (*DEAN_STATUSES, MANAGER_SUBMISSIONS)
     }
     counts["all"] = sum(counts.values())
@@ -1844,7 +1822,8 @@ def dean_search_suggestions(
     object_ids = [oid for oid in (to_object_id(fid) for fid in faculty_ids) if oid is not None]
     if object_ids:
         people = users.find(
-            {"_id": {"$in": object_ids}, "role": "teacher", "$or": [{"name": pattern}, {"email": pattern}]},
+            {"_id": {"$in": object_ids}, "role": {"$in": list(RESEARCHER_ROLES)},
+             "$or": [{"name": pattern}, {"email": pattern}]},
             {"name": 1, "email": 1},
         ).sort([("name", ASCENDING), ("_id", ASCENDING)]).limit(limit)
         for person in people:
@@ -1891,9 +1870,9 @@ def dean_list_records(
     counts = _dean_counts(base)
 
     wanted = (status_filter or "all").strip().lower()
-    query = {**base, **dean_status_query(wanted)}
+    query = dean_query(base, wanted)
 
-    # The queue is worked oldest first; the Event Manager's submissions by
+    # The queue is worked oldest first; the Event Manager's research by
     # research date, newest first; everything else newest change first.
     if wanted == "submitted":
         sort = [("submitted_at", ASCENDING)]
@@ -1931,7 +1910,7 @@ def dean_research_summary(
     _dean(authorization)
     counted = ("verified", "submitted") if include_pending else ("verified",)
     rows = research_records.find(
-        {"verification_status": {"$in": list(counted)}, "manager_removed_at": None},
+        {"verification_status": {"$in": list(counted)}, "manager_removed_at": None, "dean_removed_at": None},
         {"category": 1, "outcome_status": 1, "academic_year": 1},
     )
     by_category: dict[str, int] = {}
@@ -1962,8 +1941,9 @@ def dean_research_overview(
     end_date: str | None = Query(default=None, max_length=10),
     faculty_id: str | None = Query(default=None, max_length=40),
 ):
-    """The Dean's figures for the research the Event Manager has submitted,
-    under the page's filters: how many records, from how many faculty, the
+    """The Dean's figures for the research portfolio -- the Event Manager's
+    accepted research and the Dean's own (see FROM_MANAGER) -- under the
+    page's filters: how many records, from how many faculty, the
     journal papers and the patent pipeline -- and the count
     per category (ignoring the category filter, so every chip keeps its count)."""
     _dean(authorization)
@@ -2032,14 +2012,12 @@ def research_transition(
     if user.get("id") in (record.get("faculty_id"), record.get("created_by")):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="This is your own research record, so another Dean has to decide on it.",
+            detail="This is your own research record, so another Director has to decide on it.",
         )
 
     current = record.get("verification_status")
-    if verb != "unverify" and waiting_on_manager(record):
-        raise _conflict("The Event Manager has handled this record, so it is recorded without a Dean decision.")
-    if verb == "unverify" and (recorded_by_manager(record) or handled_by_manager(record)):
-        raise _conflict("This record was recorded by the Event Manager without Dean verification, so there is nothing to withdraw.")
+    if verb == "unverify" and recorded_by_manager(record):
+        raise _conflict("This record was recorded by the Event Manager without Director verification, so there is nothing to withdraw.")
     allowed_from, message = RESEARCH_VERBS[verb]
     if current not in allowed_from:
         if verb == "verify" and current == "verified":
@@ -2134,7 +2112,7 @@ def verify_record(
         record_id, request, background_tasks, user,
         verb="verify", new_status="verified", history_action="verified",
         decision="research_verified", title="Research verified",
-        sentence="has been verified by the Dean.",
+        sentence="has been verified by the Director.",
         remarks=payload.remarks if payload else None,
         message="Research record verified",
     )
@@ -2172,7 +2150,7 @@ def reject_record(
         record_id, request, background_tasks, user,
         verb="reject", new_status="rejected", history_action="rejected",
         decision="research_rejected", title="Research rejected",
-        sentence="was not accepted by the Dean.",
+        sentence="was not accepted by the Director.",
         remarks=payload.remarks,
         message="Research record rejected",
     )
@@ -2216,7 +2194,7 @@ def bulk_verify(
                 record_id, request, background_tasks, user,
                 verb="verify", new_status="verified", history_action="verified",
                 decision="research_verified", title="Research verified",
-                sentence="has been verified by the Dean.",
+                sentence="has been verified by the Director.",
                 remarks=None,
                 message="",
             )

@@ -240,14 +240,15 @@ class TestEventManagerDeanVisibility(unittest.TestCase):
         restored_doc = managed_events.find_one({"_id": event_id})
         self.assertIsNone(restored_doc.get("archived_at"))
 
-        # 13. Dean can delete the managed event permanently
+        # 13. The Dean's delete removes the managed event from the Dean's view
+        # only: the Event Manager keeps it.
         del_res = self.client.delete(f"/dean/events/{event_id}", headers=headers)
         self.assertEqual(del_res.status_code, 200)
-        self.assertEqual(del_res.json()["message"], "Event deleted permanently")
-        self.assertIsNone(managed_events.find_one({"_id": event_id}))
-        self.assertEqual(managed_event_media.count_documents({"event_id": str(event_id)}), 0)
-        self.assertEqual(managed_event_documents.count_documents({"event_id": str(event_id)}), 0)
-        self.assertEqual(event_reports.count_documents({"event_id": str(event_id)}), 0)
+        self.assertEqual(del_res.json()["message"], "Event removed from your list")
+        kept = managed_events.find_one({"_id": event_id})
+        self.assertIsNotNone(kept)
+        self.assertIsNotNone(kept.get("dean_removed_at"))
+        self.assertEqual(self.client.get(f"/dean/events/{event_id}", headers=headers).status_code, 404)
 
     def test_dean_bulk_delete_managed_events(self):
         now = utc_now()
@@ -292,8 +293,9 @@ class TestEventManagerDeanVisibility(unittest.TestCase):
         )
         self.assertEqual(res.status_code, 200, res.text)
         self.assertEqual(res.json()["deleted_count"], 2)
-        self.assertIsNone(managed_events.find_one({"_id": event_id1}))
-        self.assertIsNone(managed_events.find_one({"_id": event_id2}))
+        # Off the Dean's view, still the Event Manager's.
+        for event_id in (event_id1, event_id2):
+            self.assertIsNotNone(managed_events.find_one({"_id": event_id})["dean_removed_at"])
 
     def test_dean_deletes_teacher_event(self):
         now = utc_now()
@@ -317,8 +319,11 @@ class TestEventManagerDeanVisibility(unittest.TestCase):
         headers = {"Authorization": f"Bearer {self.dean_token}"}
         del_res = self.client.delete(f"/dean/events/{t_id}", headers=headers)
         self.assertEqual(del_res.status_code, 200, del_res.text)
-        self.assertEqual(del_res.json()["message"], "Event deleted permanently")
-        self.assertIsNone(events.find_one({"_id": t_id}))
+        self.assertEqual(del_res.json()["message"], "Event removed from your list")
+        # Off the Dean's view, still the teacher's.
+        kept = events.find_one({"_id": t_id})
+        self.assertEqual(kept["status"], "approved")
+        self.assertIsNotNone(kept["dean_removed_at"])
 
     def test_dean_bulk_delete_mixed_teacher_and_managed_events(self):
         now = utc_now()
@@ -357,9 +362,10 @@ class TestEventManagerDeanVisibility(unittest.TestCase):
             json={"event_ids": [str(t_id), str(m_id)]},
         )
         self.assertEqual(res.status_code, 200, res.text)
-        self.assertEqual(res.json()["deleted_count"], 2)
-        self.assertIsNone(events.find_one({"_id": t_id}))
-        self.assertIsNone(managed_events.find_one({"_id": m_id}))
+        # The teacher's event still waits for the Dean, so it is left in place.
+        self.assertEqual((res.json()["deleted_count"], res.json()["waiting_count"]), (1, 1))
+        self.assertIsNone(events.find_one({"_id": t_id}).get("dean_removed_at"))
+        self.assertIsNotNone(managed_events.find_one({"_id": m_id})["dean_removed_at"])
 
     def test_teacher_event_management_preserved(self):
         # Teacher creates draft event

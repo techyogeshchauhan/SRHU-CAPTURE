@@ -28,11 +28,11 @@ const STEPS = [
   },
   {
     title: "A temporary password is generated",
-    body: "It is shown once on this screen, and emailed to the Dean when mail delivery is configured. Copy it before you leave the page.",
+    body: "It is shown once on this screen, and emailed to the Director when mail delivery is configured. Copy it before you leave the page.",
   },
   {
     title: "Hand it over securely",
-    body: "Share it in person or over a trusted channel. The Dean should change it after first sign-in.",
+    body: "Share it in person or over a trusted channel. The Director should change it after first sign-in.",
   },
 ];
 
@@ -51,8 +51,8 @@ function CreateDean() {
 
   const validate = () => {
     const errors = {};
-    if (!name.trim()) errors.name = "Enter the Dean's full name.";
-    if (!email.trim()) errors.email = "Enter the Dean's email address.";
+    if (!name.trim()) errors.name = "Enter the Director's full name.";
+    if (!email.trim()) errors.email = "Enter the Director's email address.";
     else if (!EMAIL_RE.test(email.trim())) errors.email = "That does not look like a valid email address.";
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
@@ -74,7 +74,7 @@ function CreateDean() {
       const data = await apiJson("/superadmin/create-dean", { method: "POST", body: payload });
 
       setCreated({
-        message: data.message || "Dean account created successfully.",
+        message: data.message || "Director account created successfully.",
         name: payload.name,
         email: payload.email,
         temporaryPassword: data.temporary_password || "",
@@ -92,7 +92,7 @@ function CreateDean() {
         return;
       }
       console.error("Create Dean Error:", err);
-      setError(err?.message || "Something went wrong while creating the Dean account.");
+      setError(err?.message || "Something went wrong while creating the Director account.");
     } finally {
       setLoading(false);
     }
@@ -119,15 +119,15 @@ function CreateDean() {
       active="create-dean"
       profile={profile}
       onLogout={handleLogout}
-      railNote="A Dean reviews and approves event proposals. Only a super admin can create one."
+      railNote="A Director reviews and approves event proposals. Only a super admin can create one."
     >
       <div className="mx-auto w-full max-w-wrap px-5 py-8 sm:px-8">
 
         <PageHero
           eyebrow="Super Admin"
           title="Create"
-          accent="Dean"
-          subtitle="Open a new Dean account for the university. The Dean will receive a temporary password to sign in with."
+          accent="Director"
+          subtitle="Open a new Director account for the university. The Director will receive a temporary password to sign in with."
           actions={
             <Link to="/superadmin/users" className="btn btn-ghost">
               <IconUsers />
@@ -164,7 +164,7 @@ function CreateDean() {
                     </p>
                     <span className={`chip chip-sm mt-2.5 ${created.emailSent ? "chip-track" : ""}`} style={{ "--track": "#10B981" }}>
                       <IconMail />
-                      {created.emailSent ? "Login details emailed to the Dean" : "Not emailed — share the password manually"}
+                      {created.emailSent ? "Login details emailed to the Director" : "Not emailed — share the password manually"}
                     </span>
                   </div>
                 </div>
@@ -199,14 +199,14 @@ function CreateDean() {
                       >
                         <IconAlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-emberink" />
                         <p className="text-sm text-ink">
-                          This password is shown once. Save it now and share it with the Dean securely.
+                          This password is shown once. Save it now and share it with the Director securely.
                           It will not be visible again after you leave this page.
                         </p>
                       </div>
                     </>
                   ) : (
                     <p className="prose-muted text-sm">
-                      No temporary password was returned. The Dean can use the password reset
+                      No temporary password was returned. The Director can use the password reset
                       flow on the login page to set one.
                     </p>
                   )}
@@ -218,10 +218,10 @@ function CreateDean() {
                       className="btn btn-primary"
                     >
                       <IconUserPlus />
-                      Create another Dean
+                      Create another Director
                     </button>
                     <Link to="/superadmin/users?role=dean" className="btn btn-ghost">
-                      View Deans
+                      View Directors
                       <IconArrowRight />
                     </Link>
                   </div>
@@ -235,7 +235,7 @@ function CreateDean() {
                   </span>
                   <div>
                     <p className="eyebrow">New account</p>
-                    <h2 className="h3 text-ink">Dean details</h2>
+                    <h2 className="h3 text-ink">Director details</h2>
                   </div>
                 </div>
 
@@ -315,7 +315,7 @@ function CreateDean() {
                       ) : (
                         <>
                           <IconUserPlus />
-                          Create Dean account
+                          Create Director account
                         </>
                       )}
                     </button>
@@ -349,7 +349,7 @@ function CreateDean() {
             >
               <div className="flex items-center gap-2.5">
                 <span className="dot" style={{ "--track": ROLE_TRACK.dean }} />
-                <p className="font-display text-sm font-semibold text-ink">What a Dean can do</p>
+                <p className="font-display text-sm font-semibold text-ink">What a Director can do</p>
               </div>
               <ul className="prose-muted mt-3 space-y-1.5 text-xs">
                 <li>Review every event proposal submitted by teachers.</li>
@@ -357,7 +357,7 @@ function CreateDean() {
                 <li>Track approved events through to completion.</li>
               </ul>
               <p className="prose-muted mt-3 text-xs">
-                Already have a teacher who should be a Dean?{" "}
+                Already have a teacher who should be a Director?{" "}
                 <Link to="/superadmin/users?role=teacher" className="link">
                   Promote them from User Management
                 </Link>{" "}

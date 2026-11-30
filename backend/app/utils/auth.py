@@ -113,9 +113,14 @@ def authenticate(authorization: str | None) -> tuple[dict, dict]:
     return payload, document
 
 
+# What a role is called on screen, where it differs from its key: the "dean"
+# role is shown as Director (the Dean was promoted to Director, Nov 2026).
+ROLE_DISPLAY_NAMES = {"dean": "Director", "event_manager": "Event Manager"}
+
+
 def require_role(user: dict, *roles: str) -> dict:
     if user.get("role") not in roles:
-        label = " or ".join(role.capitalize() for role in roles)
+        label = " or ".join(ROLE_DISPLAY_NAMES.get(role, role.capitalize()) for role in roles)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"{label} access required",

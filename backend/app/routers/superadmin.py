@@ -314,7 +314,7 @@ def create_dean(
     return {
         "success": True,
         "message": (
-            f"Dean account created for {payload.name}."
+            f"Director account created for {payload.name}."
             + (" Login details have been emailed." if email_queued else "")
         ),
         "temporary_password": temporary_password,
@@ -545,7 +545,7 @@ def make_user_dean(
     if user.get("role") != "teacher":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Only a teacher can be made Dean"
+            detail="Only a teacher can be made Director"
         )
 
     updated_user = set_role(user_id, "dean")
@@ -562,7 +562,7 @@ def make_user_dean(
         "success": True,
         "message": (
             f"{updated_user.get('name')} "
-            f"has been made Dean successfully"
+            f"has been made Director successfully"
         ),
         "user": updated_user
     }
@@ -584,7 +584,7 @@ def make_user_teacher(
     if user.get("role") != "dean":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Only a Dean can be changed to Teacher"
+            detail="Only a Director can be changed to Teacher"
         )
 
     updated_user = set_role(user_id, "teacher")
@@ -1076,7 +1076,8 @@ def _accreditation_events(
     wanted = (event_status or "").strip().lower()
     bucket = wanted if wanted in STATUS_BUCKETS else None
     query: dict[str, Any] = _dean_event_query(
-        None, event_type if (event_type or "").strip().lower() not in ("", "all") else None, q, bucket
+        None, event_type if (event_type or "").strip().lower() not in ("", "all") else None, q, bucket,
+        for_dean=False,  # the superadmin's export keeps what a Dean removed from their view
     )
 
     # Drafts are a teacher's private scratchpad and archived events were

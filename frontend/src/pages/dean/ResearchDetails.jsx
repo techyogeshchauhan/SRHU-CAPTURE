@@ -26,6 +26,14 @@ import { deanDecideResearch, deanDeleteResearch, deanGetResearch, downloadResear
 import { authorNames, changesSinceVerified } from "../../utils/research";
 
 const ROLE_LABEL = { teacher: "the teacher", event_manager: "an Event Manager" };
+const SUBMISSIONS = ["submitted", "resubmitted", "reverification"];
+
+/** Who sent the record to the Dean last, e.g. "Vishal Tomar (Event Manager)". */
+function submittedBy(record) {
+  const entry = [...(record?.history || [])].reverse().find((item) => SUBMISSIONS.includes(item.action));
+  if (!entry?.actor_name) return "";
+  return entry.actor_role === "event_manager" ? `${entry.actor_name} (Event Manager)` : entry.actor_name;
+}
 
 const DONE = {
   verify: "Verified. The teacher and whoever entered the record have been told.",
@@ -140,7 +148,18 @@ export default function ResearchDetails() {
                 <IconDownload />
                 Research CV
               </button>
-              <button type="button" onClick={() => setConfirmDelete(true)} className="btn btn-danger btn-xs">
+              {/* Off the Director's list only; not while it waits for a decision. */}
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                disabled={record.permissions?.can_remove === false}
+                title={
+                  record.permissions?.can_remove === false
+                    ? "Waiting for your verification: verify, send back or reject it first"
+                    : "Delete it from your list (the Event Manager and the teacher keep it)"
+                }
+                className="btn btn-danger btn-xs"
+              >
                 <IconTrash />
                 Delete record
               </button>
@@ -210,7 +229,7 @@ export default function ResearchDetails() {
             {changes.length > 0 && (
               <section className="glass mt-6 overflow-hidden">
                 <div className="border-b hairline px-5 py-4 sm:px-6">
-                  <h2 className="h3 text-base text-ink">Changed since you verified it</h2>
+                  <h2 className="h3 text-base text-ink">Changed since it was verified</h2>
                   <p className="prose-muted mt-0.5 text-xs">
                     {record.verified_by?.name ? `${record.verified_by.name} verified` : "Verified"} the earlier
                     version; only these differ.
@@ -247,9 +266,7 @@ export default function ResearchDetails() {
                 </h2>
                 <p className="prose-muted mt-0.5 text-xs">
                   {perms.can_verify
-                    ? // Only a teacher's own submission reaches this point: what the
-                      // Event Manager enters or works on is recorded without the Dean.
-                      `${record.faculty?.name || "The faculty member"} submitted this record themselves. ` +
+                    ? (submittedBy(record) ? `${submittedBy(record)} submitted this record. ` : "") +
                       "Check the details against the evidence below. Remarks are optional to verify and required to send back or reject."
                     : "If a verified record turns out to be wrong, send it back to its authors with what needs correcting."}
                 </p>
@@ -311,7 +328,7 @@ export default function ResearchDetails() {
             {perms.own && (
               <div className="mt-6 flex items-start gap-3 rounded-2xl border p-4" data-tint="" style={{ "--track": trackOf("under_review") }} role="note">
                 <IconInfo className="mt-0.5 h-5 w-5 shrink-0" style={{ color: trackOf("under_review") }} />
-                <p className="text-sm text-ink">This is your own research record, so another Dean has to decide on it.</p>
+                <p className="text-sm text-ink">This is your own research record, so another Director has to decide on it.</p>
               </div>
             )}
 
@@ -357,9 +374,9 @@ export default function ResearchDetails() {
       <Modal
         open={confirmDelete}
         onClose={() => !deleting && setConfirmDelete(false)}
-        eyebrow="Delete research"
-        title="Delete this research record?"
-        subtitle="This permanently deletes the record and its evidence files from the research portfolio."
+        eyebrow="Remove from your list"
+        title="Delete this research record from your list?"
+        subtitle="It disappears from your research lists, figures and downloads, and cannot be brought back from here. The Event Manager and the teacher keep it as it is."
         footer={
           <>
             <button type="button" onClick={() => setConfirmDelete(false)} disabled={deleting} className="btn btn-ghost btn-sm">
