@@ -258,73 +258,6 @@ export default function ResearchDetails() {
               </section>
             )}
 
-            {/* ------------------------------------------------ decision */}
-            {(perms.can_verify || perms.can_unverify) && (
-              <section className="glass mt-6 p-5 sm:p-6">
-                <h2 className="h3 text-base text-ink">
-                  {perms.can_verify ? "Your decision" : "Withdraw the verification"}
-                </h2>
-                <p className="prose-muted mt-0.5 text-xs">
-                  {perms.can_verify
-                    ? (submittedBy(record) ? `${submittedBy(record)} submitted this record. ` : "") +
-                      "Check the details against the evidence below. Remarks are optional to verify and required to send back or reject."
-                    : "If a verified record turns out to be wrong, send it back to its authors with what needs correcting."}
-                </p>
-                <div className="field mt-4">
-                  <label htmlFor="dean-remarks">
-                    Remarks
-                    {perms.can_verify && <span className="ml-2 font-normal text-muted">(Optional to verify)</span>}
-                  </label>
-                  <textarea
-                    id="dean-remarks"
-                    rows={3}
-                    value={remarks}
-                    onChange={(e) => setRemarks(e.target.value)}
-                    maxLength={2000}
-                    placeholder={
-                      perms.can_verify
-                        ? "e.g. Attach the grant certificate; the filing receipt alone does not show the grant."
-                        : "What is wrong with the verified record?"
-                    }
-                    className="input"
-                  />
-                </div>
-                {error && (
-                  <p className="field-error mt-2" role="alert">
-                    {error}
-                  </p>
-                )}
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {perms.can_verify ? (
-                    <>
-                      <button type="button" onClick={() => decide("verify")} disabled={Boolean(busy)} className="btn btn-ok">
-                        {busy === "verify" ? <span className="spin h-4 w-4" /> : <IconCheckCircle />}
-                        Verify
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => decide("request-changes")}
-                        disabled={Boolean(busy)}
-                        className="btn btn-ghost"
-                      >
-                        {busy === "request-changes" ? <span className="spin h-4 w-4" /> : <IconRotateCcw />}
-                        Request changes
-                      </button>
-                      <button type="button" onClick={() => decide("reject")} disabled={Boolean(busy)} className="btn btn-danger">
-                        {busy === "reject" ? <span className="spin h-4 w-4" /> : <IconXCircle />}
-                        Reject
-                      </button>
-                    </>
-                  ) : (
-                    <button type="button" onClick={() => decide("unverify")} disabled={Boolean(busy)} className="btn btn-danger">
-                      {busy === "unverify" ? <span className="spin h-4 w-4" /> : <IconRotateCcw />}
-                      Withdraw verification
-                    </button>
-                  )}
-                </div>
-              </section>
-            )}
-
             {perms.own && (
               <div className="mt-6 flex items-start gap-3 rounded-2xl border p-4" data-tint="" style={{ "--track": trackOf("under_review") }} role="note">
                 <IconInfo className="mt-0.5 h-5 w-5 shrink-0" style={{ color: trackOf("under_review") }} />
@@ -368,6 +301,75 @@ export default function ResearchDetails() {
                 </div>
               </section>
             </div>
+
+            {/* Keep the decision after the record and its evidence so it is reviewed first. */}
+            {(perms.can_verify || perms.can_unverify) && (
+              <section className="glass mt-6 p-4 sm:p-5">
+                <h2 className="h3 text-base text-ink">
+                  {perms.can_verify ? "Your decision" : "Withdraw the verification"}
+                </h2>
+                <p className="prose-muted mt-0.5 text-xs">
+                  {perms.can_verify
+                    ? (submittedBy(record) ? `${submittedBy(record)} submitted this record. ` : "") +
+                      "Check the details against the evidence above. Remarks are optional to verify and required to send back or reject."
+                    : "If a verified record turns out to be wrong, send it back to its authors with what needs correcting."}
+                </p>
+                <div className="mt-3 flex flex-col gap-3 md:flex-row md:items-end">
+                  <div className="field md:flex-1">
+                    <label htmlFor="dean-remarks">
+                      Remarks
+                      {perms.can_verify && <span className="ml-2 font-normal text-muted">(Optional to verify)</span>}
+                    </label>
+                    <textarea
+                      id="dean-remarks"
+                      rows={2}
+                      value={remarks}
+                      onChange={(e) => setRemarks(e.target.value)}
+                      maxLength={2000}
+                      placeholder={
+                        perms.can_verify
+                          ? "e.g. Attach the grant certificate; the filing receipt alone does not show the grant."
+                          : "What is wrong with the verified record?"
+                      }
+                      className="input"
+                    />
+                  </div>
+                  {perms.can_verify ? (
+                    <div className="flex flex-wrap gap-2 md:pb-0.5">
+                      <button type="button" onClick={() => decide("verify")} disabled={Boolean(busy)} className="btn btn-ok btn-sm">
+                        {busy === "verify" ? <span className="spin h-4 w-4" /> : <IconCheckCircle />}
+                        Verify
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => decide("request-changes")}
+                        disabled={Boolean(busy)}
+                        className="btn btn-ghost btn-sm"
+                      >
+                        {busy === "request-changes" ? <span className="spin h-4 w-4" /> : <IconRotateCcw />}
+                        Request changes
+                      </button>
+                      <button type="button" onClick={() => decide("reject")} disabled={Boolean(busy)} className="btn btn-danger btn-sm">
+                        {busy === "reject" ? <span className="spin h-4 w-4" /> : <IconXCircle />}
+                        Reject
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex md:pb-0.5">
+                      <button type="button" onClick={() => decide("unverify")} disabled={Boolean(busy)} className="btn btn-danger btn-sm">
+                        {busy === "unverify" ? <span className="spin h-4 w-4" /> : <IconRotateCcw />}
+                        Withdraw verification
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {error && (
+                  <p className="field-error mt-2" role="alert">
+                    {error}
+                  </p>
+                )}
+              </section>
+            )}
           </>
         )}
       </div>
